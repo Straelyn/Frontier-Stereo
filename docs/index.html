@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>&gt;_STEREO</title>
+<link rel="stylesheet" href="neon-look.css">
+<link rel="stylesheet" href="nexus-accents.css">
+<style>
+  /* page bits on top of the NEXUS look */
+  .nx .st-res { font:13px var(--data); }
+  .nx .ok { color:var(--good); } .nx .bad { color:var(--bad); } .nx .dim { color:var(--dim); }
+  .nx p.st-help { margin:2px 0 12px; color:var(--silver); font-size:13px; }
+  .nx p.st-help b { color:var(--pale); }
+  .nx label.btn { display:inline-block; font:600 13px/1 var(--display); letter-spacing:.2em; text-transform:uppercase; color:var(--title); cursor:pointer;
+    background:var(--panel); border:1px solid #b48cff55; padding:9px 14px; }
+  .nx label.btn:hover { color:var(--pale); border-color:#b48cffaa; box-shadow:0 0 12px #b48cff33; }
+  .nx input[type=file] { display:none; }
+  .nx input[type=range] { width:180px; accent-color:var(--violet); padding:0; border:0; background:none; }
+  .nx #yt { width:min(100%,460px); }
+  .nx .st-now { font:600 14px var(--data); color:var(--pale); }
+  .nx .st-yt { aspect-ratio:16/9; max-height:300px; margin-top:12px; border:1px solid #c9b07a26; }
+  .nx #log { font:12px/1.5 var(--term); max-height:220px; overflow:auto; white-space:pre-wrap; color:var(--dim); margin:8px 0 0; }
+  .nx details summary { cursor:pointer; }
+  .nx .nx-row { margin:6px 0; }
+</style>
+</head>
+<body class="nx">
+<main class="nx-wrap">
+  <header id="head"></header>
+
+  <div class="nx-panel">
+    <h2>Still playing <span class="n">from before you closed this window</span></h2>
+    <div class="nx-row"><span class="nx-label" style="margin:0">Other copy</span> <span class="st-res" id="remote">looking…</span></div>
+    <div class="nx-row"><button id="rToggle">⏯ Play / Pause</button><button id="rNext">⏭ Next</button><button id="rStop">■ Stop all music</button></div>
+  </div>
+
+  <div class="nx-split">
+    <div class="nx-panel">
+      <h2>YouTube <span class="n">playlists · remembered</span></h2>
+      <p class="st-help">Paste a YouTube <b>playlist</b> link (or a single video) and press Load. Videos that block playing outside YouTube are skipped.</p>
+      <div class="nx-row"><input id="yt" placeholder="https://www.youtube.com/playlist?list=…"><button class="primary" id="ytLoad">Load</button></div>
+      <div class="nx-row"><button id="ytPrev">⏮</button><button id="ytToggle">⏯ Play / Pause</button><button id="ytNext">⏭ Next</button><button id="ytShuf">Shuffle: off</button></div>
+      <div class="nx-row"><span class="nx-label" style="margin:0">Now</span> <span class="st-now" id="ytNow">nothing</span> <span class="dim" id="ytPos"></span></div>
+      <div class="st-yt"><div id="ytPlayer"></div></div>
+    </div>
+
+    <div class="nx-panel">
+      <h2>Your music <span class="n">stays on your PC</span></h2>
+      <p class="st-help">Pick a folder or some files. They play right here and are never uploaded.</p>
+      <div class="nx-row"><label class="btn" for="dir">Pick folder</label><label class="btn" for="files">Pick files</label></div>
+      <input type="file" id="dir" webkitdirectory multiple>
+      <input type="file" id="files" accept="audio/*" multiple>
+      <div class="st-res" id="pickRes"></div>
+      <div class="nx-row"><button id="prev">⏮</button><button id="toggle">⏯</button><button id="next">⏭</button></div>
+      <div class="nx-row"><span class="nx-label" style="margin:0">Volume</span> <input type="range" id="vol" min="0" max="100" value="60"></div>
+      <div class="nx-row"><span class="nx-label" style="margin:0">Now</span> <span class="st-now" id="now">nothing</span> <span class="dim" id="clock"></span></div>
+    </div>
+  </div>
+
+  <div class="nx-panel">
+    <details><summary class="nx-label" style="margin:0">Browser info</summary><pre id="log"></pre></details>
+  </div>
+
+  <div class="nx-foot">&gt;_STEREO · FRONTIER//NEXUS</div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const log = (m) => { $("log").textContent += new Date().toLocaleTimeString() + "  " + m + "\n"; };
+const mark = (el, good, text) => { el.className = "st-res " + (good ? "ok" : "bad"); el.textContent = text; };
+
+log("User agent: " + navigator.userAgent);
+log("AudioContext: " + (window.AudioContext || window.webkitAudioContext ? "available" : "MISSING"));
+log("Folder picker attribute: " + ("webkitdirectory" in document.createElement("input") ? "supported" : "not supported"));
+
+
+// 2. local files
+const player = new Audio();
+let list = [], pos = 0;
+player.volume = 0.6;
+const show = () => { $("now").textContent = list.length ? list[pos].name.replace(/\.[^.]+$/, "") : "nothing"; };
+function load(files) {
+  list = [...files].filter((f) => /\.(mp3|m4a|aac|ogg|wav|flac|opus|webm)$/i.test(f.name)).sort((a, b) => a.name.localeCompare(b.name));
+  for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
+  pos = 0;
+  mark($("pickRes"), list.length > 0, list.length ? `yes: ${list.length} tracks found` : `no music files among ${files.length} picked`);
+  log(`Picker: ${files.length} files, ${list.length} music`);
+  if (list.length) play();
+}
+function play() {
+  active = "files"; if (yt && yt.pauseVideo) yt.pauseVideo(); claim();
+  if (player.src) URL.revokeObjectURL(player.src);
+  player.src = URL.createObjectURL(list[pos]);
+  player.play().then(() => log("Playing: " + list[pos].name)).catch((e) => { log("Play refused: " + e.message); mark($("pickRes"), false, "no: " + e.message); });
+  show();
+}
+$("dir").onchange = (e) => load(e.target.files);
+$("files").onchange = (e) => load(e.target.files);
+let active = null; // "files" | "yt"
+function toggle() {
+  if (active === "yt") { if (!yt) return; yt.getPlayerState() === 1 ? yt.pauseVideo() : yt.playVideo(); return; }
+  if (!list.length) return;
+  player.paused ? player.play() : player.pause();
+}
+function stopAll() { player.pause(); if (yt && yt.pauseVideo) yt.pauseVideo(); }
+$("toggle").onclick = () => toggle();
+$("next").onclick = () => { if (active === "yt") return yt && yt.nextVideo(); if (list.length) { pos = (pos + 1) % list.length; play(); } };
+$("prev").onclick = () => { if (list.length) { pos = (pos - 1 + list.length) % list.length; play(); } };
+$("vol").oninput = (e) => { player.volume = e.target.value / 100; };
+player.onended = () => $("next").onclick();
+player.onerror = () => { log("Can't decode: " + (list[pos] && list[pos].name)); setTimeout(() => $("next").onclick(), 300); };
+setInterval(() => {
+  if (!player.src || isNaN(player.duration)) return;
+  const f = (s) => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+  $("clock").textContent = `${f(player.currentTime)} / ${f(player.duration)}${player.paused ? " · paused" : ""}`;
+}, 500);
+
+
+// YouTube through the IFrame Player API, so the stereo buttons can drive it (playlist, next, shuffle).
+const YT_KEY = "stereo:yt", SHUF_KEY = "stereo:ytShuffle";
+// Storage can be blocked in some embedded browsers: then nothing is remembered, but everything else works.
+const store = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+let yt = null, ytShuffle = store.get(SHUF_KEY) === "1", ytErrors = 0;
+const ytTitle = () => { try { return yt.getVideoData().title || "YouTube"; } catch { return "YouTube"; } };
+function parseYt(v) {
+  let u; v = (v || "").trim();
+  try { u = new URL(v.includes("://") ? v : "https://www.youtube.com/watch?v=" + v); } catch { return null; }
+  const list = u.searchParams.get("list");
+  const id = u.searchParams.get("v") || (u.hostname.includes("youtu.be") ? u.pathname.slice(1) : (u.pathname.match(/\/(?:shorts|embed|live)\/([\w-]{6,})/) || [])[1]);
+  return id || list ? { id, list } : null;
+}
+function ytLoad(link, autoplay) {
+  const p = parseYt(link); if (!p || !yt) return false;
+  if (p.list) {
+    const opts = { list: p.list, listType: "playlist", index: 0 };
+    autoplay ? yt.loadPlaylist(opts) : yt.cuePlaylist(opts);
+  } else autoplay ? yt.loadVideoById(p.id) : yt.cueVideoById(p.id);
+  log("YouTube: " + (p.list ? "playlist " + p.list : "video " + p.id));
+  return true;
+}
+function ytShowShuffle() { $("ytShuf").textContent = "Shuffle: " + (ytShuffle ? "on" : "off"); }
+window.onYouTubeIframeAPIReady = () => {
+  const saved = store.get(YT_KEY) || "";
+  if (saved) $("yt").value = saved;
+  yt = new YT.Player("ytPlayer", { width: "100%", height: "100%", host: "https://www.youtube-nocookie.com",
+    playerVars: { playsinline: 1, rel: 0, origin: location.origin },
+    events: {
+      onReady: () => { log("YouTube player ready"); if (saved) ytLoad(saved, false); ytShowShuffle(); },
+      onStateChange: (e) => {
+        if (e.data === 1) { ytErrors = 0; if (active !== "yt") { active = "yt"; player.pause(); claim(); } }
+        if (e.data === 5 && ytShuffle) { try { yt.setShuffle(true); } catch {} }
+        $("ytNow").textContent = ytTitle();
+        const pl = yt.getPlaylist && yt.getPlaylist();
+        $("ytPos").textContent = pl ? `${yt.getPlaylistIndex() + 1} / ${pl.length}` : "";
+      },
+      onError: (e) => {   // 101/150 = the owner blocks embedding, 100 = removed, 5/2 = can't play here
+        log("YouTube error " + e.data + " on " + ytTitle());
+        if (++ytErrors < 15 && yt.getPlaylist && yt.getPlaylist()) setTimeout(() => yt.nextVideo(), 600);
+      },
+    } });
+};
+const ytApi = document.createElement("script"); ytApi.src = "https://www.youtube.com/iframe_api"; document.head.appendChild(ytApi);
+$("ytLoad").onclick = () => { const v = $("yt").value; if (ytLoad(v, true)) store.set(YT_KEY, v.trim()); };
+$("ytToggle").onclick = () => { if (!yt) return; active = "yt"; yt.getPlayerState() === 1 ? yt.pauseVideo() : yt.playVideo(); };
+$("ytNext").onclick = () => yt && yt.nextVideo();
+$("ytPrev").onclick = () => yt && yt.previousVideo();
+$("ytShuf").onclick = () => { ytShuffle = !ytShuffle; store.set(SHUF_KEY, ytShuffle ? "1" : "0"); if (yt) yt.setShuffle(ytShuffle); ytShowShuffle(); };
+
+// Remote control between copies of this page (same browser): a reopened page controls the copy still playing.
+const me = Math.random().toString(36).slice(2);
+const bc = "BroadcastChannel" in window ? new BroadcastChannel("frontier-stereo") : null;
+log("BroadcastChannel: " + (bc ? "supported" : "NOT supported"));
+const playingNow = () => (active === "yt" ? !!yt && yt.getPlayerState() === 1 : !player.paused && !!player.src);
+const nowName = () => (active === "yt" ? ytTitle() : list.length ? list[pos].name.replace(/\.[^.]+$/, "") : "nothing");
+let other = null;
+function say(m) { if (bc) bc.postMessage({ ...m, from: me }); }
+function claim() { say({ t: "cmd", c: "stop" }); } // only one copy plays at a time
+function doCmd(c) {
+  if (c === "toggle") toggle();
+  else if (c === "next") $("next").onclick();
+  else if (c === "stop") stopAll();
+  setTimeout(() => say({ t: "state", playing: playingNow(), name: nowName(), has: !!(active) }), 150);
+}
+if (bc) bc.onmessage = ({ data: m }) => {
+  if (m.from === me) return;
+  if (m.t === "hello" && active) say({ t: "state", playing: playingNow(), name: nowName(), has: true });
+  else if (m.t === "cmd" && (!m.to || m.to === me)) { log("Remote command: " + m.c); doCmd(m.c); }
+  else if (m.t === "state" && m.has) {
+    other = m.from;
+    $("remote").className = "ok"; $("remote").textContent = (m.playing ? "playing: " : "paused: ") + m.name;
+  }
+};
+say({ t: "hello" });
+setTimeout(() => { if (!other) { $("remote").className = "dim"; $("remote").textContent = bc ? "none found" : "can't look (no BroadcastChannel)"; } }, 1200);
+$("rToggle").onclick = () => other && say({ t: "cmd", to: other, c: "toggle" });
+$("rNext").onclick = () => other && say({ t: "cmd", to: other, c: "next" });
+$("rStop").onclick = () => { say({ t: "cmd", c: "stop" }); stopAll(); };
+
+// Windows media keys / media overlay
+if ("mediaSession" in navigator) {
+  const ms = navigator.mediaSession;
+  ms.setActionHandler("play", () => toggle());
+  ms.setActionHandler("pause", () => toggle());
+  ms.setActionHandler("stop", () => stopAll());
+  ms.setActionHandler("nexttrack", () => $("next").onclick());
+  ms.setActionHandler("previoustrack", () => $("prev").onclick());
+  setInterval(() => { try { ms.metadata = new MediaMetadata({ title: nowName(), artist: "Frontier Stereo" }); } catch (e) {} }, 2000);
+  log("Media keys: hooked up");
+} else log("Media keys: not supported");
+
+</script>
+
+<script type="module">
+import { LOOK, LOOK_PALETTE, applyLook } from "./look.js";
+await applyLook();
+import { mountNeonHeader } from "./neon-header.js";
+import { startNexusFx } from "./nexus-fx.js";
+mountNeonHeader(document.getElementById("head"), {
+  name: "STEREO",
+  eyebrow: "FRONTIER//NEXUS",
+  lines: [   // typed under the title in turn; a function is read when its turn comes (empty = skipped)
+    () => (playingNow() ? `now playing · ${nowName()}` : "standing by · pick music below"),
+    "keeps playing when you close this window",
+    () => (active === "yt" && yt && yt.getPlaylist && yt.getPlaylist() ? `playlist · track ${yt.getPlaylistIndex() + 1} of ${yt.getPlaylist().length}` : ""),
+    () => `volume ${$("vol").value}%`,
+  ],
+});
+startNexusFx({
+  palette: LOOK_PALETTE[LOOK],
+  dots: LOOK === "drifter" ? [[255, 112, 36], [196, 38, 12], [255, 214, 150]] : undefined,
+  rings: false, wordEvery: 2, runeAlpha: 1.5, embers: 44, sparks: 14, runes: 8, fps: 30,
+  words: ["SIGNAL", "ECHO", "PULSE", "DRIFT", "VOID"],
+});
+</script>
+</body>
+</html>

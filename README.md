@@ -1,30 +1,21 @@
-# Frontier Stereo
+# >_STEREO
 
-Music from a folder on your PC, with stereo buttons inside EVE Frontier. The buttons show up in the game's
-**GHOST PROTOCOL** window, which is CCP's own interface for outside programs. Nothing goes on chain, and only you hear it.
+Music on your ship in EVE Frontier, as a dApp page. Nothing to install.
 
-## Setup (once)
-1. Unzip the folder anywhere.
-2. In game: **Settings > GHOST PROTOCOL**, then tick **Allow external programs**.
-3. Start the game, then double-click **Frontier Stereo.exe**. If Windows shows "Windows protected your PC", click
-   **More info**, then **Run anyway**. The exe isn't code-signed, so Windows doesn't recognize it.
-   It has no window: it plays in the background, and stops by itself about 20 s after you close the game.
-   (Using the source instead: install Python 3, then run **Frontier Stereo.cmd**.)
-4. Pick your music folder. It can be any folder, and subfolders count too. Supported files: MP3, WAV, WMA, M4A.
-5. The first time, the game asks you to pair the program "stereo". Click **Allow**.
+**Page:** https://straelyn.github.io/Frontier-Stereo/
 
-## Using it
-- In the GHOST PROTOCOL window: **⏯ Play / Pause**, **⏭ Next**, **🔉 Quieter**, **🔊 Louder**.
-- When you close that window, the buttons hide. Type `!stereo` in any chat channel to bring them back.
-- Chat commands only react to your own lines: `!next`, `!prev`, `!pause`, `!play`, `!vol 50`, `!shuffle`, `!folder`
-  (`!folder` picks another folder), `!quit` (stops the stereo).
-- To pick a different folder from the start, run `"Frontier Stereo.exe" --pick` from a command prompt, or type `!folder` in chat.
-- Starting it a second time while it runs only shows a reminder; use `!folder` or `!quit` in chat.
-- Settings and a log (`stereo.log`) are saved in `%APPDATA%\FrontierStereo\` (`config.json`). If your game is not in `C:\CCP\EVE Frontier`, set
-  `"ghostprotocol"` there to the path of `stillness\bin64\ghostprotocol.exe`.
+## Put it on your ship
+1. Open your ship's **Settings** page.
+2. Paste the page link into **DAPP URL**, then click **Save**.
+3. Open the ship's dApp. The music keeps playing after you close the window.
 
-## No music?
-Put MP3s in a folder and pick it. Free, legal sources include: the YouTube Audio Library (download), Free Music Archive,
-Pixabay Music, and Incompetech (Kevin MacLeod).
+## What it plays
+- **Your own music:** pick a folder or some files on your PC. They play in the page and are never uploaded.
+- **YouTube:** paste a playlist or video link and press Load. It's remembered for next time. Videos that block
+  playing outside YouTube are skipped.
 
-Note: `!` commands typed in a public chat channel are seen by everyone in it.
+If you closed the page while music was playing, reopen it: the top box controls the copy that's still playing
+(play/pause, next, stop all).
+
+Tip: when the page has been updated but the game still shows the old one, add `?v=` and a new number to the link
+(for example `Frontier-Stereo/?v=7`).

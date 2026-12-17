@@ -6,7 +6,8 @@ outside programs); nothing touches the chain or the game servers beyond what Gho
 Run:   py stereo.py            (first run asks for a music folder)
        py stereo.py --pick     (choose another folder)
 In-game chat (your own lines only): !stereo (show buttons again), !next, !prev, !pause, !play, !vol 50,
-!shuffle, !folder (pick another folder).
+!shuffle, !folder (pick another folder), !quit (stop the stereo).
+It runs without a window and stops by itself when the game closes. Log: %APPDATA%\\FrontierStereo\\stereo.log
 No Python packages needed: audio goes through Windows' own MCI player (MP3, WAV, WMA, M4A).
 """
 import ctypes, json, os, queue, random, subprocess, sys, threading, time
@@ -20,8 +21,32 @@ DEFAULT_EXE = r"C:\CCP\EVE Frontier\stillness\bin64\ghostprotocol.exe"
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 
 
+LOG_FILE = os.path.join(CFG_DIR, "stereo.log")
+
+
 def log(*a):
-    print(time.strftime("%H:%M:%S"), *a, flush=True)
+    line = " ".join([time.strftime("%Y-%m-%d %H:%M:%S")] + [str(x) for x in a])
+    if sys.stdout:  # None in the windowless exe
+        try: print(line, flush=True)
+        except Exception: pass
+    try:
+        os.makedirs(CFG_DIR, exist_ok=True)
+        with open(LOG_FILE, "a", encoding="utf8") as f:
+            f.write(line + "\n")
+    except Exception:
+        pass
+
+
+def message(text, title="Frontier Stereo"):
+    """A plain Windows message box (the exe has no window to print to)."""
+    log(text)
+    ctypes.windll.user32.MessageBoxW(None, text, title, 0x40 | 0x40000)  # info icon, topmost
+
+
+def single_instance():
+    """False if another Frontier Stereo is already running."""
+    ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\FrontierStereo")
+    return ctypes.windll.kernel32.GetLastError() != 183  # ERROR_ALREADY_EXISTS
 
 
 # ---------- settings ----------
@@ -133,6 +158,7 @@ class Stereo:
         self.paused = False
         self.reopen = threading.Event()
         self.me = None
+        self.events_proc = None
         self.load_folder(cfg.get("folder"))
 
     # music
@@ -209,6 +235,30 @@ class Stereo:
             self.notify("Shuffle " + ("on" if self.cfg["shuffle"] else "off"))
         elif k == "folder": self.choose_folder()
         elif k == "stereo": self.reopen.set()
+        elif k in ("quit", "exit", "stop"): self.quit("Frontier Stereo is off. Start it again from Frontier Stereo.exe.")
+
+    def quit(self, text):
+        log("Quit:", text)
+        self.player.stop()
+        if self.events_proc:
+            try: self.events_proc.kill()
+            except Exception: pass
+        self.ghost.call("notify_player", {"text": text[:500]}, timeout=10)
+        os._exit(0)
+
+    def watch_game(self):
+        """Stops the stereo once the game has been closed for ~20 s."""
+        missing = 0
+        while True:
+            time.sleep(10)
+            missing = 0 if self.ghost.clients() else missing + 1
+            if missing >= 2:
+                log("Game closed: stopping.")
+                self.player.stop()
+                if self.events_proc:
+                    try: self.events_proc.kill()
+                    except Exception: pass
+                os._exit(0)
 
     # game side
     def notify(self, text):
@@ -236,7 +286,7 @@ class Stereo:
         """Own chat lines starting with ! control the stereo."""
         while True:
             try:
-                p = subprocess.Popen([self.ghost.exe, "--program", PROGRAM, "events", "--events", "chat_message"], stdout=subprocess.PIPE,
+                p = self.events_proc = subprocess.Popen([self.ghost.exe, "--program", PROGRAM, "events", "--events", "chat_message"], stdout=subprocess.PIPE,
                                      stderr=subprocess.DEVNULL, text=True, encoding="utf8", cwd=self.ghost.cwd, creationflags=NO_WINDOW)
                 for line in p.stdout:
                     try: ev = json.loads(line)
@@ -255,6 +305,7 @@ class Stereo:
             self.me = cl[0].get("character_id")
         threading.Thread(target=self.buttons, daemon=True).start()
         threading.Thread(target=self.chat, daemon=True).start()
+        threading.Thread(target=self.watch_game, daemon=True).start()
         self.start()
         while True:
             try:
@@ -267,30 +318,35 @@ class Stereo:
 
 
 def main():
+    if not single_instance():
+        message("Frontier Stereo is already running.\n\nIn game chat: !folder picks another folder, !quit stops it.")
+        return
     cfg = load_cfg()
     exe = cfg.get("ghostprotocol", DEFAULT_EXE)
     if not os.path.isfile(exe):
-        print("Can't find ghostprotocol.exe at", exe)
-        print('Set "ghostprotocol" in', CFG_FILE, "to its path (in your EVE Frontier folder, stillness\\bin64).")
-        input("Enter to quit"); return
-    if "--pick" in sys.argv or not cfg.get("folder"):
-        f = pick_folder(cfg.get("folder"))
-        if not f:
-            print("No folder picked."); input("Enter to quit"); return
-        cfg["folder"] = f
-        save_cfg(cfg)
-    if not scan(cfg["folder"]):
-        print("No MP3/WAV/WMA/M4A files in", cfg["folder"], "- run with --pick to choose another folder.")
-        input("Enter to quit"); return
+        message(f"Can't find ghostprotocol.exe at\n{exe}\n\nSet \"ghostprotocol\" in\n{CFG_FILE}\nto its path (your EVE Frontier folder, stillness\\bin64).")
+        return
     ghost = Ghost(exe)
     if not ghost.clients():
-        print("EVE Frontier isn't running (or Ghost Protocol is off). Start the game, then run this again.")
-        input("Enter to quit"); return
-    r = ghost.call("notify_player", {"text": "♪ Frontier Stereo connected."})
+        message("EVE Frontier isn't running, or Ghost Protocol is off.\n\nStart the game (Settings > GHOST PROTOCOL > tick 'Allow external programs'), then start Frontier Stereo again.")
+        return
+    pick = "--pick" in sys.argv or not cfg.get("folder")
+    while True:
+        if pick:
+            f = pick_folder(cfg.get("folder"))
+            if not f:
+                return
+            cfg["folder"] = f
+            save_cfg(cfg)
+        if scan(cfg["folder"]):
+            break
+        message(f"No MP3, WAV, WMA or M4A files in\n{cfg['folder']}\n\nPick another folder.")
+        pick = True
+    r = ghost.call("notify_player", {"text": "♪ Frontier Stereo connected. Type !quit in chat to stop it."})
     if (r.get("data") or {}).get("code") == "not_paired":
-        print("First run: pairing with the game. In game, click Allow in the GHOST PROTOCOL prompt.")
-        print("(If nothing shows up: Settings > GHOST PROTOCOL > tick 'Allow external programs', then run this again.)")
+        message("First run: Frontier Stereo will now ask the game to pair.\n\nIn game, click Allow in the GHOST PROTOCOL prompt.")
         ghost.pair()
+    log("Started with", cfg["folder"])
     Stereo(cfg, ghost).run()
 
 
@@ -299,3 +355,5 @@ if __name__ == "__main__":
         main()
     except KeyboardInterrupt:
         pass
+    except Exception as e:
+        message(f"Frontier Stereo stopped with an error:\n{e}\n\nDetails: {LOG_FILE}")

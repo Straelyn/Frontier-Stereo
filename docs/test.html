@@ -3,38 +3,67 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Frontier Stereo · in-game test</title>
+<title>&gt;_STEREO · test</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=IBM+Plex+Mono:wght@400;600&family=Share+Tech+Mono&display=swap">
 <style>
-  :root { --bg:#111; --panel:#1b1b1b; --line:#333; --text:#e8e4dc; --dim:#8a857c; --hot:#ff5a1f; --ok:#5fd38a; --bad:#ff6b6b; }
+  /* FRONTIER//NEXUS look, Drifter scheme: slate-teal stone, cyan running lights, amber for worth/primary, coral for trouble. */
+  :root {
+    --ink:#030506; --panel:#070b0c; --fg:#d2dcda; --title:#dcf6f3; --pale:#eefdfb; --silver:#a2afac; --dim:#62706d;
+    --cyan:#5ad8d3; --line:#5f7c7926; --amber:#f2b45c; --amber-pale:#ffd9a0; --coral:#ff8a72; --good:#8fe0b8; --light:22%;
+    --display:"Rajdhani", system-ui, sans-serif; --data:"IBM Plex Mono", ui-monospace, monospace; --term:"Share Tech Mono", monospace;
+  }
   * { box-sizing:border-box; }
-  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.45 "Segoe UI", system-ui, sans-serif; }
-  main { max-width:820px; margin:0 auto; padding:20px; }
-  h1 { font-size:20px; letter-spacing:.08em; text-transform:uppercase; margin:0 0 4px; }
-  .sub { color:var(--dim); margin:0 0 18px; }
-  section { background:var(--panel); border:1px solid var(--line); padding:14px 16px; margin:0 0 12px; }
-  h2 { font-size:13px; letter-spacing:.1em; text-transform:uppercase; margin:0 0 8px; color:var(--hot); }
-  p { margin:4px 0 10px; color:var(--dim); }
-  button, label.btn { background:#262626; color:var(--text); border:1px solid #444; padding:8px 14px; font:inherit; cursor:pointer; margin:0 6px 6px 0; display:inline-block; }
-  button:hover, label.btn:hover { border-color:var(--hot); }
-  button.primary { background:var(--hot); border-color:var(--hot); color:#111; font-weight:600; }
+  body { margin:0; min-height:100vh; color:var(--fg); font:14px/1.6 var(--data);
+    background: radial-gradient(ellipse 82% 88% at 50% 50%, transparent 55%, #000000c0 100%) fixed,
+      radial-gradient(ellipse 60% 40% at var(--light) 0%, #0f2121 0%, transparent 70%) fixed, var(--ink); }
+  main { max-width:880px; margin:0 auto; padding:16px; }
+  header { position:relative; margin:0 0 18px; padding:10px 0 16px; border-bottom:1px solid #5ad8d344; }
+  .eyebrow { font:600 12px/1 var(--display); letter-spacing:.4em; text-transform:uppercase; color:var(--amber); margin-bottom:10px; }
+  h1 { display:inline-block; position:relative; isolation:isolate; margin:0; font:600 clamp(30px,6vw,52px)/1 var(--display);
+    letter-spacing:.24em; color:var(--title); text-shadow:0 0 18px #5ad8d355, 0 0 2px #eefdfb55; white-space:nowrap; }
+  h1 .glow { position:absolute; z-index:-1; left:50%; top:50%; width:150%; height:420%; transform:translate(-50%,-50%); pointer-events:none;
+    background:radial-gradient(closest-side, #163231cc 0%, #0f2121aa 45%, transparent 100%); }
+  h1 .cur { display:inline-block; width:.5em; height:.08em; vertical-align:-.12em; margin-left:.06em; background:var(--cyan); box-shadow:0 0 8px var(--cyan); animation:blink 1.05s steps(1) infinite; }
+  @keyframes blink { 50% { opacity:0; } }
+  .sub { margin-top:10px; font:13px/1.4 var(--term); color:var(--cyan); letter-spacing:.04em; }
+  section { position:relative; padding:16px 20px; margin:0 0 16px; border:1px solid var(--line);
+    background: radial-gradient(ellipse 55% 140% at var(--light) 0%, #5ad8d322 0%, transparent 70%), linear-gradient(180deg, #0a1011d8, #030506e6);
+    box-shadow:0 30px 70px #000d, inset 0 1px 0 #5ad8d314; }
+  section::before { content:""; position:absolute; left:0; right:0; top:-1px; height:2px; pointer-events:none; filter:drop-shadow(0 0 4px var(--cyan));
+    background:linear-gradient(90deg, transparent calc(var(--light) - 34%), #5ad8d388 calc(var(--light) - 14%), #e2fbf9 var(--light),
+      #5ad8d388 calc(var(--light) + 24%), #5ad8d322 calc(var(--light) + 56%), transparent calc(var(--light) + 78%)); }
+  h2 { margin:0 0 8px; font:600 15px/1.1 var(--display); letter-spacing:.22em; text-transform:uppercase; color:var(--title); }
+  p { margin:4px 0 10px; color:var(--silver); }
+  b { color:var(--pale); }
+  button, label.btn { display:inline-block; margin:0 6px 6px 0; font:600 13px/1 var(--display); letter-spacing:.2em; text-transform:uppercase;
+    color:var(--title); cursor:pointer; background:var(--panel); border:1px solid #5ad8d355; padding:9px 14px; }
+  button:hover, label.btn:hover { color:var(--pale); border-color:#5ad8d3aa; box-shadow:0 0 12px #5ad8d333; }
+  button.primary { background:linear-gradient(180deg, #3a2a14, #1d150a); color:var(--amber-pale); border-color:#f2b45caa; }
+  button.primary:hover { background:linear-gradient(180deg, #4a3519, #261b0c); box-shadow:0 0 12px #f2b45c33; }
   input[type=file] { display:none; }
-  .res { font-family:Consolas, monospace; font-size:13px; }
-  .ok { color:var(--ok); } .bad { color:var(--bad); } .dim { color:var(--dim); }
-  #log { font-family:Consolas, monospace; font-size:12px; max-height:220px; overflow:auto; white-space:pre-wrap; color:var(--dim); margin:0; }
-  #now { font-weight:600; }
-  input[type=range] { width:180px; vertical-align:middle; }
+  input[type=range] { width:180px; vertical-align:middle; accent-color:var(--cyan); }
+  .label { font:600 12px var(--display); letter-spacing:.18em; text-transform:uppercase; color:var(--cyan); margin-right:6px; }
+  .res { font:13px var(--data); }
+  .ok { color:var(--good); } .bad { color:var(--coral); } .dim { color:var(--dim); }
+  #now { color:var(--amber-pale); font-weight:600; }
+  #log { font:12px/1.5 var(--term); max-height:220px; overflow:auto; white-space:pre-wrap; color:var(--dim); margin:0; }
   iframe { border:0; width:100%; }
+  footer { text-align:center; font:12px var(--data); letter-spacing:.14em; color:#52605d; padding:18px 0 30px; }
 </style>
 </head>
 <body>
 <main>
-  <h1>Frontier Stereo · test</h1>
-  <p class="sub">Run each test, then tell Straelyn which lines say <span class="ok">yes</span>. Last test: close this page and listen.</p>
+  <header>
+    <div class="eyebrow">Frontier // Nexus</div>
+    <h1><span class="glow" aria-hidden="true"></span>&gt;_STEREO<span class="cur" aria-hidden="true"></span></h1>
+    <div class="sub">&gt; in-game test · run each one, note which say <span class="ok">yes</span> · last: close the page and listen</div>
+  </header>
 
   <section id="remoteBox">
     <h2>Music still playing from before?</h2>
     <p>If you closed this page while music played, that copy keeps going. These buttons control it.</p>
-    <div class="res">Other copy: <span id="remote">looking…</span></div>
+    <div class="res"><span class="label">Other copy</span><span id="remote">looking…</span></div>
     <div style="margin-top:8px"><button id="rToggle">⏯ Play / Pause</button><button id="rNext">⏭ Next</button><button id="rStop">■ Stop all music</button></div>
   </section>
 
@@ -55,9 +84,9 @@
     <span class="res" id="pickRes"></span>
     <div style="margin-top:8px">
       <button id="prev">⏮</button><button id="toggle">⏯ Play / Pause</button><button id="next">⏭ Next</button>
-      <span class="dim">Volume</span> <input type="range" id="vol" min="0" max="100" value="60">
+      <span class="label">Volume</span> <input type="range" id="vol" min="0" max="100" value="60">
     </div>
-    <div class="res">Now: <span id="now">nothing</span> <span class="dim" id="clock"></span></div>
+    <div class="res"><span class="label">Now</span><span id="now">nothing</span> <span class="dim" id="clock"></span></div>
   </section>
 
   <section>
@@ -70,7 +99,7 @@
   <section>
     <h2>4 · Spotify</h2>
     <p>Full Spotify songs need DRM (Widevine) in this browser. Without it, only 30-second previews.</p>
-    <div class="res">Widevine (DRM): <span id="drm">checking…</span></div>
+    <div class="res"><span class="label">Widevine</span><span id="drm">checking…</span></div>
     <p style="margin-top:10px">Press play in the player below. If you're logged in to Spotify in this browser and it plays a full song (past 0:30), Spotify works here.</p>
     <iframe id="spot" height="152" allow="autoplay; clipboard-write; encrypted-media; fullscreen" loading="lazy"
       src="https://open.spotify.com/embed/playlist/37i9dQZF1DX6VdMW310YC7?utm_source=generator&theme=0"></iframe>
@@ -86,6 +115,7 @@
     <h2>Browser info</h2>
     <pre id="log"></pre>
   </section>
+  <footer>&gt;_STEREO · FRONTIER//NEXUS · TEST BUILD</footer>
 </main>
 
 <script>

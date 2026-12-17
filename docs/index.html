@@ -172,6 +172,9 @@ window.onYouTubeIframeAPIReady = () => {
         }
         if (e.data === 1) { showHint(false); clearTimeout(hintTimer); ytErrors = 0; playedHere = true; active = "yt"; player.pause(); handover = null; claim(); }
         if ((e.data === 5 || e.data === 1) && shuffleNextCue && ytShuffle) { shuffleNextCue = false; try { yt.setShuffle(true); } catch {} }
+        // loop the playlist: YouTube's own loop, plus a fallback back to song 1 if it ever ends anyway
+        if ((e.data === 5 || e.data === 1) && yt.getPlaylist && yt.getPlaylist()) { try { yt.setLoop(true); } catch {} }
+        if (e.data === 0) { const pl0 = yt.getPlaylist && yt.getPlaylist(); if (pl0 && yt.getPlaylistIndex() >= pl0.length - 1) { log("End of playlist: back to the start"); yt.playVideoAt(0); } }
         $("ytNow").textContent = ytTitle();
         const pl = yt.getPlaylist && yt.getPlaylist();
         $("ytPos").textContent = pl ? `${yt.getPlaylistIndex() + 1} of ${pl.length}${ytShuffle ? " in shuffle" : ""}` : "";

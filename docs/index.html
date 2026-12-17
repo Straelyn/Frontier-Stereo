@@ -23,6 +23,8 @@
   .nx #log { font:12px/1.5 var(--term); max-height:220px; overflow:auto; white-space:pre-wrap; color:var(--dim); margin:8px 0 0; }
   .nx details summary { cursor:pointer; }
   .nx .nx-row { margin:6px 0; }
+  .nx .st-yt.need-click { outline:2px solid var(--amber, #f2b45c); box-shadow:0 0 18px #f2b45c55; }
+  .nx #ytHint { color:var(--amber, #f2b45c); font:600 13px var(--data); }
 </style>
 </head>
 <body class="nx">
@@ -43,6 +45,7 @@
       <div class="nx-row"><span class="nx-label" style="margin:0">Volume</span> <input type="range" class="vol" id="ytVol" min="0" max="100" value="60"></div>
       <div class="nx-row"><button id="ytPrev">⏮</button><button id="ytToggle">⏯ Play / Pause</button><button id="ytNext">⏭ Next</button><button id="ytShuf">Shuffle: off</button></div>
       <div class="nx-row"><span class="nx-label" style="margin:0">Now</span> <span class="st-now" id="ytNow">nothing</span> <span class="dim" id="ytPos"></span></div>
+      <div id="ytHint" hidden>▶ Click the video to start it. The game only lets YouTube start from its own play button; it's already at the right spot.</div>
       <div class="st-yt"><div id="ytPlayer"></div></div>
     </div>
 
@@ -101,7 +104,7 @@ $("dir").onchange = (e) => load(e.target.files);
 $("files").onchange = (e) => load(e.target.files);
 let active = null; // "files" | "yt"
 function toggle() {
-  if (active === "yt") { if (!yt) return; yt.getPlayerState() === 1 ? yt.pauseVideo() : yt.playVideo(); return; }
+  if (active === "yt") { if (!yt) return; if (yt.getPlayerState() === 1) yt.pauseVideo(); else { expectPlay(); yt.playVideo(); } return; }
   if (!list.length) return;
   if (player.paused) { claim(); player.play(); } else player.pause();
 }
@@ -160,7 +163,7 @@ window.onYouTubeIframeAPIReady = () => {
       onReady: () => { log("YouTube player ready"); setVol($("vol").value, false); ytShowShuffle();
         if (pendingTake) takeOver(pendingTake); else if (saved) ytLoad(saved, false); },
       onStateChange: (e) => {
-        if (e.data === 1) { ytErrors = 0; playedHere = true; active = "yt"; player.pause(); handover = null; claim(); }
+        if (e.data === 1) { showHint(false); clearTimeout(hintTimer); ytErrors = 0; playedHere = true; active = "yt"; player.pause(); handover = null; claim(); }
         if (e.data === 5 && ytShuffle) { try { yt.setShuffle(true); } catch {} }
         $("ytNow").textContent = ytTitle();
         const pl = yt.getPlaylist && yt.getPlaylist();
@@ -178,7 +181,7 @@ $("ytToggle").onclick = () => {
   if (!yt) return;
   active = "yt";
   if (yt.getPlayerState() !== 1 && !playedHere && (handover || lastOtherYt)) { resumeHere(handover || lastOtherYt); return; }
-  yt.getPlayerState() === 1 ? yt.pauseVideo() : yt.playVideo();
+  if (yt.getPlayerState() === 1) yt.pauseVideo(); else { expectPlay(); yt.playVideo(); }
 };
 $("ytNext").onclick = () => yt && yt.nextVideo();
 $("ytPrev").onclick = () => yt && yt.previousVideo();
@@ -195,6 +198,16 @@ function ytSnapshot() {
       t: yt.getCurrentTime(), at: Date.now(), playing: yt.getPlayerState() === 1 };
   } catch { return null; }
 }
+// The game may not let this page start YouTube (no autoplay for the frame): then the press only gets the video ready,
+// and the player itself has to be clicked. Detect that and say so.
+const canAutoplay = (() => { try { return document.featurePolicy ? document.featurePolicy.allowsFeature("autoplay") : true; } catch { return true; } })();
+log("Autoplay allowed for this page: " + canAutoplay);
+let hintTimer = 0;
+function expectPlay() {
+  clearTimeout(hintTimer);
+  hintTimer = setTimeout(() => { if (yt && yt.getPlayerState && yt.getPlayerState() !== 1) showHint(true); }, 1800);
+}
+function showHint(on) { $("ytHint").hidden = !on; document.querySelector(".st-yt").classList.toggle("need-click", on); if (on) log("YouTube didn't start from the button: asking for a click on the video"); }
 const ytTimeOf = (st) => st.t + (st.playing ? (Date.now() - st.at) / 1000 : 0);
 function takeOver(st) {
   if (tookOver) return;
@@ -205,7 +218,7 @@ function takeOver(st) {
   if (st.ids) st.playing ? yt.loadPlaylist(st.ids, st.index, t) : yt.cuePlaylist(st.ids, st.index, t);
   else st.playing ? yt.loadVideoById({ videoId: st.id, startSeconds: t }) : yt.cueVideoById({ videoId: st.id, startSeconds: t });
   log(`Handover: picking up ${st.id} at ${Math.round(t)} s`);
-  setTimeout(() => { if (handover && yt.getPlayerState() !== 1 && st.playing) $("ytNow").textContent = "press ⏯ to pick up where it was"; }, 4000);
+  if (st.playing) expectPlay();
 }
 
 // Remote control between copies of this page (same browser): a reopened page controls the copy still playing.
@@ -261,6 +274,7 @@ function resumeHere(st) {
   const t = ytTimeOf(st);
   active = "yt"; handover = null;
   let same = false; try { same = yt.getVideoData().video_id === st.id; } catch {}
+  expectPlay();
   if (same) { yt.seekTo(t, true); yt.playVideo(); }
   else if (st.ids) yt.loadPlaylist(st.ids, st.index, t);
   else yt.loadVideoById({ videoId: st.id, startSeconds: t });

@@ -102,7 +102,7 @@ let active = null; // "files" | "yt"
 function toggle() {
   if (active === "yt") { if (!yt) return; yt.getPlayerState() === 1 ? yt.pauseVideo() : yt.playVideo(); return; }
   if (!list.length) return;
-  player.paused ? player.play() : player.pause();
+  if (player.paused) { claim(); player.play(); } else player.pause();
 }
 function stopAll() { player.pause(); if (yt && yt.pauseVideo) yt.pauseVideo(); }
 $("toggle").onclick = () => toggle();
@@ -159,7 +159,7 @@ window.onYouTubeIframeAPIReady = () => {
       onReady: () => { log("YouTube player ready"); setVol($("vol").value, false); ytShowShuffle();
         if (pendingTake) takeOver(pendingTake); else if (saved) ytLoad(saved, false); },
       onStateChange: (e) => {
-        if (e.data === 1) { ytErrors = 0; const was = active; active = "yt"; if (was !== "yt" || handover) { player.pause(); claim(); handover = null; } }
+        if (e.data === 1) { ytErrors = 0; active = "yt"; player.pause(); handover = null; claim(); }
         if (e.data === 5 && ytShuffle) { try { yt.setShuffle(true); } catch {} }
         $("ytNow").textContent = ytTitle();
         const pl = yt.getPlaylist && yt.getPlaylist();
@@ -215,7 +215,19 @@ const playingNow = () => (active === "yt" ? !!yt && yt.getPlayerState() === 1 : 
 const nowName = () => (active === "yt" ? ytTitle() : list.length ? list[pos].name.replace(/\.[^.]+$/, "") : "nothing");
 let other = null;
 function say(m) { if (bc) bc.postMessage({ ...m, from: me }); }
-function claim() { say({ t: "cmd", c: "stop" }); } // only one copy plays at a time
+// Only one copy plays at a time: the copy that started playing last owns the music. Told two ways, so a lost
+// message can't leave two copies playing: a broadcast, and an owner note in shared storage every copy checks each second.
+let myPlayTs = 0;
+function claim() {
+  myPlayTs = Date.now();
+  store.set("stereo:owner", JSON.stringify({ id: me, ts: myPlayTs }));
+  say({ t: "cmd", c: "stop" });
+}
+setInterval(() => {
+  if (!playingNow()) return;
+  let o = null; try { o = JSON.parse(store.get("stereo:owner") || "null"); } catch {}
+  if (o && o.id !== me && o.ts > myPlayTs) { log("Another window took over: pausing"); stopAll(); }
+}, 1000);
 function doCmd(c) {
   if (c === "toggle") toggle();
   else if (c === "next") $("next").onclick();
@@ -230,10 +242,11 @@ if (bc) bc.onmessage = ({ data: m }) => {
     other = m.from;
     $("remote").className = "ok"; $("remote").textContent = (m.playing ? "playing: " : "paused: ") + m.name;
     if (m.yt) { if (handover) handover = m.yt; if (!tookOver && !active) takeOver(m.yt); }
+    if (m.playing && m.ts && m.ts > myPlayTs && playingNow()) { log("Newer window playing: pausing"); stopAll(); }
   }
 };
 say({ t: "hello" });
-setInterval(() => { if (active === "yt" && playingNow()) say({ t: "state", playing: true, name: nowName(), has: true, yt: ytSnapshot() }); }, 2000);
+setInterval(() => { if (playingNow()) say({ t: "state", playing: true, name: nowName(), has: true, yt: ytSnapshot(), ts: myPlayTs }); }, 2000);
 setTimeout(() => { if (!other) { $("remote").className = "dim"; $("remote").textContent = bc ? "none found" : "can't look (no BroadcastChannel)"; } }, 1200);
 $("rToggle").onclick = () => other && say({ t: "cmd", to: other, c: "toggle" });
 $("rNext").onclick = () => other && say({ t: "cmd", to: other, c: "next" });

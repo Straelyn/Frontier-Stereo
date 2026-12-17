@@ -143,8 +143,10 @@ function parseYt(v) {
   const id = u.searchParams.get("v") || (u.hostname.includes("youtu.be") ? u.pathname.slice(1) : (u.pathname.match(/\/(?:shorts|embed|live)\/([\w-]{6,})/) || [])[1]);
   return id || list ? { id, list } : null;
 }
+let shuffleNextCue = false;
 function ytLoad(link, autoplay) {
   const p = parseYt(link); if (!p || !yt) return false;
+  shuffleNextCue = true;
   if (p.list) {
     const opts = { list: p.list, listType: "playlist", index: 0 };
     autoplay ? yt.loadPlaylist(opts) : yt.cuePlaylist(opts);
@@ -169,10 +171,10 @@ window.onYouTubeIframeAPIReady = () => {
           if (id === st.id && Math.abs(yt.getCurrentTime() - t) > 2) { yt.seekTo(t, true); log(`Jumped to ${Math.round(t)} s (where it was paused)`); }
         }
         if (e.data === 1) { showHint(false); clearTimeout(hintTimer); ytErrors = 0; playedHere = true; active = "yt"; player.pause(); handover = null; claim(); }
-        if (e.data === 5 && ytShuffle) { try { yt.setShuffle(true); } catch {} }
+        if ((e.data === 5 || e.data === 1) && shuffleNextCue && ytShuffle) { shuffleNextCue = false; try { yt.setShuffle(true); } catch {} }
         $("ytNow").textContent = ytTitle();
         const pl = yt.getPlaylist && yt.getPlaylist();
-        $("ytPos").textContent = pl ? `${yt.getPlaylistIndex() + 1} / ${pl.length}` : "";
+        $("ytPos").textContent = pl ? `${yt.getPlaylistIndex() + 1} of ${pl.length}${ytShuffle ? " in shuffle" : ""}` : "";
       },
       onError: (e) => {   // 101/150 = the owner blocks embedding, 100 = removed, 5/2 = can't play here
         log("YouTube error " + e.data + " on " + ytTitle());

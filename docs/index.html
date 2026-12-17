@@ -31,7 +31,7 @@
 
   <div class="nx-panel">
     <h2>Still playing <span class="n">from before you closed this window</span></h2>
-    <div class="nx-row"><span class="nx-label" style="margin:0">Other copy</span> <span class="st-res" id="remote">looking…</span></div>
+    <div class="nx-row"><span class="nx-label" style="margin:0">Playing</span> <span class="st-res" id="remote">looking…</span></div>
     <div class="nx-row"><button id="rToggle">⏯ Play / Pause</button><button id="rNext">⏭ Next</button><button id="rStop">■ Stop all music</button></div>
   </div>
 
@@ -213,7 +213,8 @@ const bc = "BroadcastChannel" in window ? new BroadcastChannel("frontier-stereo"
 log("BroadcastChannel: " + (bc ? "supported" : "NOT supported"));
 const playingNow = () => (active === "yt" ? !!yt && yt.getPlayerState() === 1 : !player.paused && !!player.src);
 const nowName = () => (active === "yt" ? ytTitle() : list.length ? list[pos].name.replace(/\.[^.]+$/, "") : "nothing");
-let other = null;
+let other = null, otherSeen = 0;
+const otherPlaying = () => other && Date.now() - otherSeen < 3500;   // a playing copy reports every 2 s
 function say(m) { if (bc) bc.postMessage({ ...m, from: me }); }
 // Only one copy plays at a time: the copy that started playing last owns the music. Told two ways, so a lost
 // message can't leave two copies playing: a broadcast, and an owner note in shared storage every copy checks each second.
@@ -231,7 +232,7 @@ setInterval(() => {
 function doCmd(c) {
   if (c === "toggle") toggle();
   else if (c === "next") $("next").onclick();
-  else if (c === "stop") stopAll();
+  else if (c === "stop" || c === "pause") stopAll();
   setTimeout(() => say({ t: "state", playing: playingNow(), name: nowName(), has: !!(active), yt: ytSnapshot() }), 150);
 }
 if (bc) bc.onmessage = ({ data: m }) => {
@@ -240,6 +241,7 @@ if (bc) bc.onmessage = ({ data: m }) => {
   else if (m.t === "cmd" && (!m.to || m.to === me)) { log("Remote command: " + m.c); doCmd(m.c); }
   else if (m.t === "state" && m.has) {
     other = m.from;
+    if (m.playing) otherSeen = Date.now();
     $("remote").className = "ok"; $("remote").textContent = (m.playing ? "playing: " : "paused: ") + m.name;
     if (m.yt) { if (handover) handover = m.yt; if (!tookOver && !active) takeOver(m.yt); }
     if (m.playing && m.ts && m.ts > myPlayTs && playingNow()) { log("Newer window playing: pausing"); stopAll(); }
@@ -248,8 +250,22 @@ if (bc) bc.onmessage = ({ data: m }) => {
 say({ t: "hello" });
 setInterval(() => { if (playingNow()) say({ t: "state", playing: true, name: nowName(), has: true, yt: ytSnapshot(), ts: myPlayTs }); }, 2000);
 setTimeout(() => { if (!other) { $("remote").className = "dim"; $("remote").textContent = bc ? "none found" : "can't look (no BroadcastChannel)"; } }, 1200);
-$("rToggle").onclick = () => other && say({ t: "cmd", to: other, c: "toggle" });
-$("rNext").onclick = () => other && say({ t: "cmd", to: other, c: "next" });
+// The top line names what is playing: this window or another one.
+setInterval(() => {
+  if (playingNow()) { $("remote").className = "ok"; $("remote").textContent = "this window · " + nowName(); }
+  else if (!otherPlaying() && other) { $("remote").className = "dim"; $("remote").textContent = active ? "paused · " + nowName() : "nothing playing"; }
+}, 1000);
+// Top buttons act on whatever is playing: first click pauses it, wherever it is.
+$("rToggle").onclick = () => {
+  if (playingNow()) return stopAll();                                     // this window is playing: pause it
+  if (otherPlaying()) { otherSeen = 0; return say({ t: "cmd", to: other, c: "pause" }); }   // another window is: pause that
+  if (active) return toggle();                                           // nothing playing: resume here
+  if (other) say({ t: "cmd", to: other, c: "toggle" });
+};
+$("rNext").onclick = () => {
+  if (playingNow() || (!otherPlaying() && active)) return $("next").onclick();
+  if (other) say({ t: "cmd", to: other, c: "next" });
+};
 $("rStop").onclick = () => { say({ t: "cmd", c: "stop" }); stopAll(); };
 
 // Windows media keys / media overlay

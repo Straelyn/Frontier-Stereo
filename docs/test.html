@@ -31,6 +31,13 @@
   <h1>Frontier Stereo · test</h1>
   <p class="sub">Run each test, then tell Straelyn which lines say <span class="ok">yes</span>. Last test: close this page and listen.</p>
 
+  <section id="remoteBox">
+    <h2>Music still playing from before?</h2>
+    <p>If you closed this page while music played, that copy keeps going. These buttons control it.</p>
+    <div class="res">Other copy: <span id="remote">looking…</span></div>
+    <div style="margin-top:8px"><button id="rToggle">⏯ Play / Pause</button><button id="rNext">⏭ Next</button><button id="rStop">■ Stop all music</button></div>
+  </section>
+
   <section>
     <h2>1 · Can this browser make sound?</h2>
     <p>Plays a short three-note chime made by the page itself (no files, no internet).</p>
@@ -121,6 +128,7 @@ function load(files) {
   if (list.length) play();
 }
 function play() {
+  active = "files"; radio.pause(); claim();
   if (player.src) URL.revokeObjectURL(player.src);
   player.src = URL.createObjectURL(list[pos]);
   player.play().then(() => log("Playing: " + list[pos].name)).catch((e) => { log("Play refused: " + e.message); mark($("pickRes"), false, "no: " + e.message); });
@@ -128,8 +136,16 @@ function play() {
 }
 $("dir").onchange = (e) => load(e.target.files);
 $("files").onchange = (e) => load(e.target.files);
-$("toggle").onclick = () => { if (!list.length) return; player.paused ? player.play() : player.pause(); };
-$("next").onclick = () => { if (list.length) { pos = (pos + 1) % list.length; play(); } };
+let active = null; // "files" | "radio"
+function toggle() {
+  const a = active === "radio" ? radio : player;
+  if (active === "radio" && !radio.src) return;
+  if (active !== "radio" && !list.length) return;
+  a.paused ? a.play() : a.pause();
+}
+function stopAll() { player.pause(); radio.pause(); }
+$("toggle").onclick = () => toggle();
+$("next").onclick = () => { if (active === "radio") return; if (list.length) { pos = (pos + 1) % list.length; play(); } };
 $("prev").onclick = () => { if (list.length) { pos = (pos - 1 + list.length) % list.length; play(); } };
 $("vol").oninput = (e) => { player.volume = radio.volume = e.target.value / 100; };
 player.onended = () => $("next").onclick();
@@ -144,6 +160,7 @@ setInterval(() => {
 const radio = new Audio();
 radio.volume = 0.6;
 $("radio").onclick = () => {
+  active = "radio"; player.pause(); claim();
   radio.src = "https://ice1.somafm.com/spacestation-128-mp3";
   $("radioRes").className = "res dim"; $("radioRes").textContent = "connecting…";
   radio.play().then(() => { mark($("radioRes"), true, "yes: streaming"); log("Radio playing"); })
@@ -162,6 +179,48 @@ $("radioStop").onclick = () => { radio.pause(); radio.removeAttribute("src"); ra
     log("Widevine: available");
   } catch (e) { mark($("drm"), false, "no: Spotify will only play previews here (" + e.message + ")"); log("Widevine: " + e.message); }
 })();
+
+// Remote control between copies of this page (same browser): a reopened page controls the copy still playing.
+const me = Math.random().toString(36).slice(2);
+const bc = "BroadcastChannel" in window ? new BroadcastChannel("frontier-stereo") : null;
+log("BroadcastChannel: " + (bc ? "supported" : "NOT supported"));
+const playingNow = () => (active === "radio" ? !radio.paused : !player.paused && !!player.src);
+const nowName = () => (active === "radio" ? "radio" : list.length ? list[pos].name.replace(/\.[^.]+$/, "") : "nothing");
+let other = null;
+function say(m) { if (bc) bc.postMessage({ ...m, from: me }); }
+function claim() { say({ t: "cmd", c: "stop" }); } // only one copy plays at a time
+function doCmd(c) {
+  if (c === "toggle") toggle();
+  else if (c === "next") $("next").onclick();
+  else if (c === "stop") stopAll();
+  setTimeout(() => say({ t: "state", playing: playingNow(), name: nowName(), has: !!(active) }), 150);
+}
+if (bc) bc.onmessage = ({ data: m }) => {
+  if (m.from === me) return;
+  if (m.t === "hello" && active) say({ t: "state", playing: playingNow(), name: nowName(), has: true });
+  else if (m.t === "cmd" && (!m.to || m.to === me)) { log("Remote command: " + m.c); doCmd(m.c); }
+  else if (m.t === "state" && m.has) {
+    other = m.from;
+    $("remote").className = "ok"; $("remote").textContent = (m.playing ? "playing: " : "paused: ") + m.name;
+  }
+};
+say({ t: "hello" });
+setTimeout(() => { if (!other) { $("remote").className = "dim"; $("remote").textContent = bc ? "none found" : "can't look (no BroadcastChannel)"; } }, 1200);
+$("rToggle").onclick = () => other && say({ t: "cmd", to: other, c: "toggle" });
+$("rNext").onclick = () => other && say({ t: "cmd", to: other, c: "next" });
+$("rStop").onclick = () => { say({ t: "cmd", c: "stop" }); stopAll(); };
+
+// Windows media keys / media overlay
+if ("mediaSession" in navigator) {
+  const ms = navigator.mediaSession;
+  ms.setActionHandler("play", () => toggle());
+  ms.setActionHandler("pause", () => toggle());
+  ms.setActionHandler("stop", () => stopAll());
+  ms.setActionHandler("nexttrack", () => $("next").onclick());
+  ms.setActionHandler("previoustrack", () => $("prev").onclick());
+  setInterval(() => { try { ms.metadata = new MediaMetadata({ title: nowName(), artist: "Frontier Stereo" }); } catch (e) {} }, 2000);
+  log("Media keys: hooked up");
+} else log("Media keys: not supported");
 
 // 5. uptime / visibility
 const t0 = Date.now(); let hidden = 0;

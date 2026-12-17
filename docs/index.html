@@ -90,6 +90,7 @@ function load(files) {
   if (list.length) play();
 }
 function play() {
+  playedHere = true;
   active = "files"; if (yt && yt.pauseVideo) yt.pauseVideo(); claim();
   if (player.src) URL.revokeObjectURL(player.src);
   player.src = URL.createObjectURL(list[pos]);
@@ -159,7 +160,7 @@ window.onYouTubeIframeAPIReady = () => {
       onReady: () => { log("YouTube player ready"); setVol($("vol").value, false); ytShowShuffle();
         if (pendingTake) takeOver(pendingTake); else if (saved) ytLoad(saved, false); },
       onStateChange: (e) => {
-        if (e.data === 1) { ytErrors = 0; active = "yt"; player.pause(); handover = null; claim(); }
+        if (e.data === 1) { ytErrors = 0; playedHere = true; active = "yt"; player.pause(); handover = null; claim(); }
         if (e.data === 5 && ytShuffle) { try { yt.setShuffle(true); } catch {} }
         $("ytNow").textContent = ytTitle();
         const pl = yt.getPlaylist && yt.getPlaylist();
@@ -176,7 +177,7 @@ $("ytLoad").onclick = () => { const v = $("yt").value; if (ytLoad(v, true)) stor
 $("ytToggle").onclick = () => {
   if (!yt) return;
   active = "yt";
-  if (handover && yt.getPlayerState() !== 1) { yt.seekTo(ytTimeOf(handover), true); handover = null; }
+  if (yt.getPlayerState() !== 1 && !playedHere && (handover || lastOtherYt)) { resumeHere(handover || lastOtherYt); return; }
   yt.getPlayerState() === 1 ? yt.pauseVideo() : yt.playVideo();
 };
 $("ytNext").onclick = () => yt && yt.nextVideo();
@@ -213,7 +214,7 @@ const bc = "BroadcastChannel" in window ? new BroadcastChannel("frontier-stereo"
 log("BroadcastChannel: " + (bc ? "supported" : "NOT supported"));
 const playingNow = () => (active === "yt" ? !!yt && yt.getPlayerState() === 1 : !player.paused && !!player.src);
 const nowName = () => (active === "yt" ? ytTitle() : list.length ? list[pos].name.replace(/\.[^.]+$/, "") : "nothing");
-let other = null, otherSeen = 0;
+let other = null, otherSeen = 0, lastOtherYt = null, playedHere = false;
 const otherPlaying = () => other && Date.now() - otherSeen < 3500;   // a playing copy reports every 2 s
 function say(m) { if (bc) bc.postMessage({ ...m, from: me }); }
 // Only one copy plays at a time: the copy that started playing last owns the music. Told two ways, so a lost
@@ -243,7 +244,7 @@ if (bc) bc.onmessage = ({ data: m }) => {
     other = m.from;
     if (m.playing) otherSeen = Date.now();
     $("remote").className = "ok"; $("remote").textContent = (m.playing ? "playing: " : "paused: ") + m.name;
-    if (m.yt) { if (handover) handover = m.yt; if (!tookOver && !active) takeOver(m.yt); }
+    if (m.yt) { lastOtherYt = m.yt; if (handover) handover = m.yt; if (!tookOver && !active) takeOver(m.yt); }
     if (m.playing && m.ts && m.ts > myPlayTs && playingNow()) { log("Newer window playing: pausing"); stopAll(); }
   }
 };
@@ -255,11 +256,25 @@ setInterval(() => {
   if (playingNow()) { $("remote").className = "ok"; $("remote").textContent = "this window · " + nowName(); }
   else if (!otherPlaying() && other) { $("remote").className = "dim"; $("remote").textContent = active ? "paused · " + nowName() : "nothing playing"; }
 }, 1000);
+function resumeHere(st) {
+  if (!yt || !yt.playVideo) return false;
+  const t = ytTimeOf(st);
+  active = "yt"; handover = null;
+  let same = false; try { same = yt.getVideoData().video_id === st.id; } catch {}
+  if (same) { yt.seekTo(t, true); yt.playVideo(); }
+  else if (st.ids) yt.loadPlaylist(st.ids, st.index, t);
+  else yt.loadVideoById({ videoId: st.id, startSeconds: t });
+  log(`Resuming here: ${st.id} at ${Math.round(t)} s`);
+  return true;
+}
 // Top buttons act on whatever is playing: first click pauses it, wherever it is.
 $("rToggle").onclick = () => {
   if (playingNow()) return stopAll();                                     // this window is playing: pause it
   if (otherPlaying()) { otherSeen = 0; return say({ t: "cmd", to: other, c: "pause" }); }   // another window is: pause that
-  if (active) return toggle();                                           // nothing playing: resume here
+  // nothing playing: always resume in THIS window (a click here may start sound; a hidden window may not)
+  if (!playedHere && lastOtherYt && resumeHere(lastOtherYt)) return;
+  if (active) return toggle();
+  if (lastOtherYt && resumeHere(lastOtherYt)) return;
   if (other) say({ t: "cmd", to: other, c: "toggle" });
 };
 $("rNext").onclick = () => {

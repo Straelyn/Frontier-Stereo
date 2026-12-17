@@ -108,10 +108,11 @@
 
   <section>
     <h2>4b · YouTube</h2>
-    <p>A lo-fi livestream to start with. Or paste any YouTube link (a video or a playlist) and press Load. Some music videos block playing outside YouTube; those show an error in the player.</p>
+    <p>Paste a YouTube <b>playlist</b> link (or a single video) and press Load. It's remembered for next time. Videos that block playing outside YouTube are skipped.</p>
     <div style="margin-bottom:8px"><input id="yt" placeholder="https://www.youtube.com/watch?v=…" style="width:min(100%,420px);font:13px var(--data);color:var(--fg);background:#050809;border:1px solid #5f7c7955;padding:8px 10px"> <button id="ytLoad">Load</button></div>
-    <iframe id="ytFrame" height="240" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen
-      src="https://www.youtube-nocookie.com/embed/jfKfPfyJRdk"></iframe>
+    <div style="margin-bottom:8px"><button id="ytPrev">⏮</button><button id="ytToggle">⏯ Play / Pause</button><button id="ytNext">⏭ Next</button><button id="ytShuf">Shuffle: off</button></div>
+    <div class="res" style="margin-bottom:8px"><span class="label">Now</span><span id="ytNow">nothing</span> <span class="dim" id="ytPos"></span></div>
+    <div style="aspect-ratio:16/9;max-height:300px"><div id="ytPlayer"></div></div>
     <p>Does it play? Then close this page: does YouTube keep playing too?</p>
   </section>
 
@@ -178,14 +179,15 @@ $("dir").onchange = (e) => load(e.target.files);
 $("files").onchange = (e) => load(e.target.files);
 let active = null; // "files" | "radio"
 function toggle() {
+  if (active === "yt") { if (!yt) return; yt.getPlayerState() === 1 ? yt.pauseVideo() : yt.playVideo(); return; }
   const a = active === "radio" ? radio : player;
   if (active === "radio" && !radio.src) return;
   if (active !== "radio" && !list.length) return;
   a.paused ? a.play() : a.pause();
 }
-function stopAll() { player.pause(); radio.pause(); const f = $("ytFrame"); if (f && /autoplay=1/.test(f.src)) f.src = f.src.replace("autoplay=1", "autoplay=0"); }
+function stopAll() { player.pause(); radio.pause(); if (yt && yt.pauseVideo) yt.pauseVideo(); }
 $("toggle").onclick = () => toggle();
-$("next").onclick = () => { if (active === "radio") return; if (list.length) { pos = (pos + 1) % list.length; play(); } };
+$("next").onclick = () => { if (active === "yt") return yt && yt.nextVideo(); if (active === "radio") return; if (list.length) { pos = (pos + 1) % list.length; play(); } };
 $("prev").onclick = () => { if (list.length) { pos = (pos - 1 + list.length) % list.length; play(); } };
 $("vol").oninput = (e) => { player.volume = radio.volume = e.target.value / 100; };
 player.onended = () => $("next").onclick();
@@ -230,23 +232,60 @@ $("radioStop").onclick = () => { radio.pause(); radio.removeAttribute("src"); ra
   } catch (e) { mark($("drm"), false, "no: Spotify will only play previews here (" + e.message + ")"); log("Widevine: " + e.message); }
 })();
 
-// YouTube: a video id, a watch / youtu.be / shorts link, or a playlist link
-$("ytLoad").onclick = () => {
-  const v = $("yt").value.trim(); let u;
-  try { u = new URL(v.includes("://") ? v : "https://www.youtube.com/watch?v=" + v); } catch { return; }
+// YouTube through the IFrame Player API, so the stereo buttons can drive it (playlist, next, shuffle).
+const YT_KEY = "stereo:yt", SHUF_KEY = "stereo:ytShuffle";
+let yt = null, ytShuffle = localStorage.getItem(SHUF_KEY) === "1", ytErrors = 0;
+const ytTitle = () => { try { return yt.getVideoData().title || "YouTube"; } catch { return "YouTube"; } };
+function parseYt(v) {
+  let u; v = (v || "").trim();
+  try { u = new URL(v.includes("://") ? v : "https://www.youtube.com/watch?v=" + v); } catch { return null; }
   const list = u.searchParams.get("list");
-  let id = u.searchParams.get("v") || (u.hostname.includes("youtu.be") ? u.pathname.slice(1) : (u.pathname.match(/\/(?:shorts|embed|live)\/([\w-]{6,})/) || [])[1]);
-  const src = id ? `https://www.youtube-nocookie.com/embed/${id}?autoplay=1${list ? "&list=" + list : ""}`
-    : list ? `https://www.youtube-nocookie.com/embed/videoseries?list=${list}&autoplay=1` : "";
-  if (src) { $("ytFrame").src = src; active = null; player.pause(); radio.pause(); claim(); log("YouTube: " + src); }
+  const id = u.searchParams.get("v") || (u.hostname.includes("youtu.be") ? u.pathname.slice(1) : (u.pathname.match(/\/(?:shorts|embed|live)\/([\w-]{6,})/) || [])[1]);
+  return id || list ? { id, list } : null;
+}
+function ytLoad(link, autoplay) {
+  const p = parseYt(link); if (!p || !yt) return false;
+  if (p.list) {
+    const opts = { list: p.list, listType: "playlist", index: 0 };
+    autoplay ? yt.loadPlaylist(opts) : yt.cuePlaylist(opts);
+  } else autoplay ? yt.loadVideoById(p.id) : yt.cueVideoById(p.id);
+  log("YouTube: " + (p.list ? "playlist " + p.list : "video " + p.id));
+  return true;
+}
+function ytShowShuffle() { $("ytShuf").textContent = "Shuffle: " + (ytShuffle ? "on" : "off"); }
+window.onYouTubeIframeAPIReady = () => {
+  const saved = localStorage.getItem(YT_KEY) || "";
+  if (saved) $("yt").value = saved;
+  yt = new YT.Player("ytPlayer", { width: "100%", height: "100%", host: "https://www.youtube-nocookie.com",
+    videoId: "jfKfPfyJRdk", playerVars: { playsinline: 1, rel: 0, origin: location.origin },
+    events: {
+      onReady: () => { log("YouTube player ready"); if (saved) ytLoad(saved, false); ytShowShuffle(); },
+      onStateChange: (e) => {
+        if (e.data === 1) { ytErrors = 0; if (active !== "yt") { active = "yt"; player.pause(); radio.pause(); claim(); } }
+        if (e.data === 5 && ytShuffle) { try { yt.setShuffle(true); } catch {} }
+        $("ytNow").textContent = ytTitle();
+        const pl = yt.getPlaylist && yt.getPlaylist();
+        $("ytPos").textContent = pl ? `${yt.getPlaylistIndex() + 1} / ${pl.length}` : "";
+      },
+      onError: (e) => {   // 101/150 = the owner blocks embedding, 100 = removed, 5/2 = can't play here
+        log("YouTube error " + e.data + " on " + ytTitle());
+        if (++ytErrors < 15 && yt.getPlaylist && yt.getPlaylist()) setTimeout(() => yt.nextVideo(), 600);
+      },
+    } });
 };
+const ytApi = document.createElement("script"); ytApi.src = "https://www.youtube.com/iframe_api"; document.head.appendChild(ytApi);
+$("ytLoad").onclick = () => { const v = $("yt").value; if (ytLoad(v, true)) localStorage.setItem(YT_KEY, v.trim()); };
+$("ytToggle").onclick = () => { if (!yt) return; active = "yt"; yt.getPlayerState() === 1 ? yt.pauseVideo() : yt.playVideo(); };
+$("ytNext").onclick = () => yt && yt.nextVideo();
+$("ytPrev").onclick = () => yt && yt.previousVideo();
+$("ytShuf").onclick = () => { ytShuffle = !ytShuffle; localStorage.setItem(SHUF_KEY, ytShuffle ? "1" : "0"); if (yt) yt.setShuffle(ytShuffle); ytShowShuffle(); };
 
 // Remote control between copies of this page (same browser): a reopened page controls the copy still playing.
 const me = Math.random().toString(36).slice(2);
 const bc = "BroadcastChannel" in window ? new BroadcastChannel("frontier-stereo") : null;
 log("BroadcastChannel: " + (bc ? "supported" : "NOT supported"));
-const playingNow = () => (active === "radio" ? !radio.paused : !player.paused && !!player.src);
-const nowName = () => (active === "radio" ? "radio" : list.length ? list[pos].name.replace(/\.[^.]+$/, "") : "nothing");
+const playingNow = () => (active === "yt" ? !!yt && yt.getPlayerState() === 1 : active === "radio" ? !radio.paused : !player.paused && !!player.src);
+const nowName = () => (active === "yt" ? ytTitle() : active === "radio" ? "radio" : list.length ? list[pos].name.replace(/\.[^.]+$/, "") : "nothing");
 let other = null;
 function say(m) { if (bc) bc.postMessage({ ...m, from: me }); }
 function claim() { say({ t: "cmd", c: "stop" }); } // only one copy plays at a time

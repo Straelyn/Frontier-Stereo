@@ -163,6 +163,11 @@ window.onYouTubeIframeAPIReady = () => {
       onReady: () => { log("YouTube player ready"); setVol($("vol").value, false); ytShowShuffle();
         if (pendingTake) takeOver(pendingTake); else if (saved) ytLoad(saved, false); },
       onStateChange: (e) => {
+        if (e.data === 1 && !playedHere && lastOtherYt && !lastOtherYt.playing) {
+          const st = lastOtherYt, t = ytTimeOf(st); let id = ""; try { id = yt.getVideoData().video_id; } catch {}
+          if (id === st.id) { if (Math.abs(yt.getCurrentTime() - t) > 2) { yt.seekTo(t, true); log(`Jumped to ${Math.round(t)} s (where it was paused)`); } }
+          else if (st.ids) { yt.loadPlaylist(st.ids, st.index, t); log(`Jumped to the paused song at ${Math.round(t)} s`); }
+        }
         if (e.data === 1) { showHint(false); clearTimeout(hintTimer); ytErrors = 0; playedHere = true; active = "yt"; player.pause(); handover = null; claim(); }
         if (e.data === 5 && ytShuffle) { try { yt.setShuffle(true); } catch {} }
         $("ytNow").textContent = ytTitle();
@@ -260,7 +265,6 @@ if (bc) bc.onmessage = ({ data: m }) => {
     if (m.yt) {
       lastOtherYt = m.yt; if (handover) handover = m.yt;
       if (!tookOver && !active) takeOver(m.yt);
-      else if (!m.playing && !playedHere && !playingNow() && parkedAt !== m.yt.id + "@" + Math.round(m.yt.t)) { cueAt(m.yt); log(`Parked at ${Math.round(m.yt.t)} s (where it was paused)`); }
     }
     if (m.playing && m.ts && m.ts > myPlayTs && playingNow()) { log("Newer window playing: pausing"); stopAll(); }
   }
@@ -289,8 +293,10 @@ function resumeHere(st) {
   const t = ytTimeOf(st);
   active = "yt"; handover = null;
   expectPlay();
-  cueAt(st);                       // parked at the right second first, so a blocked start still leaves it there
-  setTimeout(() => yt.playVideo(), 150);
+  let same = false; try { same = yt.getVideoData().video_id === st.id; } catch {}
+  if (same) { yt.seekTo(t, true); yt.playVideo(); }
+  else if (st.ids) yt.loadPlaylist(st.ids, st.index, t);
+  else yt.loadVideoById({ videoId: st.id, startSeconds: t });
   log(`Resuming here: ${st.id} at ${Math.round(t)} s`);
   return true;
 }

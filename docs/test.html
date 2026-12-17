@@ -90,24 +90,7 @@
   </section>
 
   <section>
-    <h2>3 · Internet radio</h2>
-    <p>Space Station Soma (SomaFM, listener-supported ambient space music), streamed.</p>
-    <button id="radio">Play radio</button><button id="radioStop">Stop radio</button>
-    <div class="res" style="margin-top:6px"><span class="label">Formats</span><span id="codecs">checking…</span></div>
-    <span class="res" id="radioRes"></span>
-  </section>
-
-  <section>
-    <h2>4 · Spotify</h2>
-    <p>Full Spotify songs need DRM (Widevine) in this browser. Without it, only 30-second previews.</p>
-    <div class="res"><span class="label">Widevine</span><span id="drm">checking…</span></div>
-    <p style="margin-top:10px">Press play in the player below. If you're logged in to Spotify in this browser and it plays a full song (past 0:30), Spotify works here.</p>
-    <iframe id="spot" height="152" allow="autoplay; clipboard-write; encrypted-media; fullscreen" loading="lazy"
-      src="https://open.spotify.com/embed/playlist/37i9dQZF1DX6VdMW310YC7?utm_source=generator&theme=0"></iframe>
-  </section>
-
-  <section>
-    <h2>4b · YouTube</h2>
+    <h2>3 · YouTube</h2>
     <p>Paste a YouTube <b>playlist</b> link (or a single video) and press Load. It's remembered for next time. Videos that block playing outside YouTube are skipped.</p>
     <div style="margin-bottom:8px"><input id="yt" placeholder="https://www.youtube.com/watch?v=…" style="width:min(100%,420px);font:13px var(--data);color:var(--fg);background:#050809;border:1px solid #5f7c7955;padding:8px 10px"> <button id="ytLoad">Load</button></div>
     <div style="margin-bottom:8px"><button id="ytPrev">⏮</button><button id="ytToggle">⏯ Play / Pause</button><button id="ytNext">⏭ Next</button><button id="ytShuf">Shuffle: off</button></div>
@@ -117,8 +100,8 @@
   </section>
 
   <section>
-    <h2>5 · Does it keep playing?</h2>
-    <p>Start your music (test 2) or the radio (test 3), then <b>close this page</b> and keep flying. Does the music keep going? (This page can't see that, so just listen.)</p>
+    <h2>4 · Does it keep playing?</h2>
+    <p>Start your music (test 2) or YouTube (test 3), then <b>close this page</b> and keep flying. Does the music keep going? (This page can't see that, so just listen.)</p>
     <div class="res">This page has been open <span id="up">0</span> s · hidden events: <span id="hid">0</span></div>
   </section>
 
@@ -169,7 +152,7 @@ function load(files) {
   if (list.length) play();
 }
 function play() {
-  active = "files"; radio.pause(); claim();
+  active = "files"; if (yt && yt.pauseVideo) yt.pauseVideo(); claim();
   if (player.src) URL.revokeObjectURL(player.src);
   player.src = URL.createObjectURL(list[pos]);
   player.play().then(() => log("Playing: " + list[pos].name)).catch((e) => { log("Play refused: " + e.message); mark($("pickRes"), false, "no: " + e.message); });
@@ -177,19 +160,17 @@ function play() {
 }
 $("dir").onchange = (e) => load(e.target.files);
 $("files").onchange = (e) => load(e.target.files);
-let active = null; // "files" | "radio"
+let active = null; // "files" | "yt"
 function toggle() {
   if (active === "yt") { if (!yt) return; yt.getPlayerState() === 1 ? yt.pauseVideo() : yt.playVideo(); return; }
-  const a = active === "radio" ? radio : player;
-  if (active === "radio" && !radio.src) return;
-  if (active !== "radio" && !list.length) return;
-  a.paused ? a.play() : a.pause();
+  if (!list.length) return;
+  player.paused ? player.play() : player.pause();
 }
-function stopAll() { player.pause(); radio.pause(); if (yt && yt.pauseVideo) yt.pauseVideo(); }
+function stopAll() { player.pause(); if (yt && yt.pauseVideo) yt.pauseVideo(); }
 $("toggle").onclick = () => toggle();
-$("next").onclick = () => { if (active === "yt") return yt && yt.nextVideo(); if (active === "radio") return; if (list.length) { pos = (pos + 1) % list.length; play(); } };
+$("next").onclick = () => { if (active === "yt") return yt && yt.nextVideo(); if (list.length) { pos = (pos + 1) % list.length; play(); } };
 $("prev").onclick = () => { if (list.length) { pos = (pos - 1 + list.length) % list.length; play(); } };
-$("vol").oninput = (e) => { player.volume = radio.volume = e.target.value / 100; };
+$("vol").oninput = (e) => { player.volume = e.target.value / 100; };
 player.onended = () => $("next").onclick();
 player.onerror = () => { log("Can't decode: " + (list[pos] && list[pos].name)); setTimeout(() => $("next").onclick(), 300); };
 setInterval(() => {
@@ -198,39 +179,6 @@ setInterval(() => {
   $("clock").textContent = `${f(player.currentTime)} / ${f(player.duration)}${player.paused ? " · paused" : ""}`;
 }, 500);
 
-// 3. radio
-const radio = new Audio();
-radio.volume = 0.6;
-// The same station in several formats: the first one this browser plays wins.
-const STREAMS = [
-  ["MP3", "https://ice1.somafm.com/spacestation-128-mp3"],
-  ["AAC", "https://ice1.somafm.com/spacestation-128-aac"],
-  ["AAC+", "https://ice2.somafm.com/spacestation-64-aacp"],
-];
-const fmt = (t) => { const a = document.createElement("audio").canPlayType(t); return a ? a : "no"; };
-const C = { MP3: "audio/mpeg", AAC: 'audio/mp4; codecs="mp4a.40.2"', Ogg: 'audio/ogg; codecs="vorbis"', Opus: 'audio/ogg; codecs="opus"', WebM: 'audio/webm; codecs="opus"', WAV: "audio/wav", FLAC: "audio/flac" };
-$("codecs").innerHTML = Object.entries(C).map(([n, t]) => `<span class="${fmt(t) === "no" ? "bad" : "ok"}">${n}</span>`).join(" · ");
-log("Formats: " + Object.entries(C).map(([n, t]) => n + "=" + fmt(t)).join(", "));
-async function tryStream(i) {
-  if (i >= STREAMS.length) { mark($("radioRes"), false, "no: none of the stream formats play here"); return; }
-  const [name, url] = STREAMS[i];
-  radio.src = url; $("radioRes").className = "res dim"; $("radioRes").textContent = `connecting (${name})…`;
-  try { await radio.play(); mark($("radioRes"), true, `yes: streaming (${name})`); log("Radio playing " + name); }
-  catch (e) { log(`Radio ${name}: ${e.message}`); tryStream(i + 1); }
-}
-$("radio").onclick = () => { active = "radio"; player.pause(); claim(); tryStream(0); };
-$("radioStop").onclick = () => { radio.pause(); radio.removeAttribute("src"); radio.load(); $("radioRes").textContent = ""; };
-
-// 4. Widevine
-(async () => {
-  try {
-    if (!navigator.requestMediaKeySystemAccess) throw new Error("no EME API");
-    await navigator.requestMediaKeySystemAccess("com.widevine.alpha", [{
-      initDataTypes: ["cenc"], audioCapabilities: [{ contentType: 'audio/mp4; codecs="mp4a.40.2"' }] }]);
-    mark($("drm"), true, "yes: full Spotify songs may work");
-    log("Widevine: available");
-  } catch (e) { mark($("drm"), false, "no: Spotify will only play previews here (" + e.message + ")"); log("Widevine: " + e.message); }
-})();
 
 // YouTube through the IFrame Player API, so the stereo buttons can drive it (playlist, next, shuffle).
 const YT_KEY = "stereo:yt", SHUF_KEY = "stereo:ytShuffle";
@@ -261,7 +209,7 @@ window.onYouTubeIframeAPIReady = () => {
     events: {
       onReady: () => { log("YouTube player ready"); if (saved) ytLoad(saved, false); ytShowShuffle(); },
       onStateChange: (e) => {
-        if (e.data === 1) { ytErrors = 0; if (active !== "yt") { active = "yt"; player.pause(); radio.pause(); claim(); } }
+        if (e.data === 1) { ytErrors = 0; if (active !== "yt") { active = "yt"; player.pause(); claim(); } }
         if (e.data === 5 && ytShuffle) { try { yt.setShuffle(true); } catch {} }
         $("ytNow").textContent = ytTitle();
         const pl = yt.getPlaylist && yt.getPlaylist();
@@ -284,8 +232,8 @@ $("ytShuf").onclick = () => { ytShuffle = !ytShuffle; localStorage.setItem(SHUF_
 const me = Math.random().toString(36).slice(2);
 const bc = "BroadcastChannel" in window ? new BroadcastChannel("frontier-stereo") : null;
 log("BroadcastChannel: " + (bc ? "supported" : "NOT supported"));
-const playingNow = () => (active === "yt" ? !!yt && yt.getPlayerState() === 1 : active === "radio" ? !radio.paused : !player.paused && !!player.src);
-const nowName = () => (active === "yt" ? ytTitle() : active === "radio" ? "radio" : list.length ? list[pos].name.replace(/\.[^.]+$/, "") : "nothing");
+const playingNow = () => (active === "yt" ? !!yt && yt.getPlayerState() === 1 : !player.paused && !!player.src);
+const nowName = () => (active === "yt" ? ytTitle() : list.length ? list[pos].name.replace(/\.[^.]+$/, "") : "nothing");
 let other = null;
 function say(m) { if (bc) bc.postMessage({ ...m, from: me }); }
 function claim() { say({ t: "cmd", c: "stop" }); } // only one copy plays at a time

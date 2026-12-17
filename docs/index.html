@@ -131,7 +131,7 @@ setInterval(() => {
 
 
 // YouTube through the IFrame Player API, so the stereo buttons can drive it (playlist, next, shuffle).
-const YT_KEY = "stereo:yt", SHUF_KEY = "stereo:ytShuffle";
+const YT_KEY = "stereo:yt", SHUF_KEY = "stereo:ytShuffle", ORDER_KEY = "stereo:ytOrder";
 // Storage can be blocked in some embedded browsers: then nothing is remembered, but everything else works.
 const store = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
 let yt = null, ytShuffle = store.get(SHUF_KEY) === "1", ytErrors = 0;
@@ -171,7 +171,10 @@ window.onYouTubeIframeAPIReady = () => {
           if (id === st.id && Math.abs(yt.getCurrentTime() - t) > 2) { yt.seekTo(t, true); log(`Jumped to ${Math.round(t)} s (where it was paused)`); }
         }
         if (e.data === 1) { showHint(false); clearTimeout(hintTimer); ytErrors = 0; playedHere = true; active = "yt"; player.pause(); handover = null; claim(); }
-        if ((e.data === 5 || e.data === 1) && shuffleNextCue && ytShuffle) { shuffleNextCue = false; try { yt.setShuffle(true); } catch {} }
+        if ((e.data === 5 || e.data === 1) && shuffleNextCue) {   // a freshly loaded playlist: remember its real order, then shuffle if on
+          const pl = yt.getPlaylist && yt.getPlaylist();
+          if (pl && pl.length) { shuffleNextCue = false; store.set(ORDER_KEY, JSON.stringify(pl)); if (ytShuffle) { try { yt.setShuffle(true); } catch {} } }
+        }
         // loop the playlist: YouTube's own loop, plus a fallback back to song 1 if it ever ends anyway
         if ((e.data === 5 || e.data === 1) && yt.getPlaylist && yt.getPlaylist()) { try { yt.setLoop(true); } catch {} }
         if (e.data === 0) { const pl0 = yt.getPlaylist && yt.getPlaylist(); if (pl0 && yt.getPlaylistIndex() >= pl0.length - 1) { log("End of playlist: back to the start"); yt.playVideoAt(0); } }
@@ -195,7 +198,23 @@ $("ytToggle").onclick = () => {
 };
 $("ytNext").onclick = () => yt && yt.nextVideo();
 $("ytPrev").onclick = () => yt && yt.previousVideo();
-$("ytShuf").onclick = () => { ytShuffle = !ytShuffle; store.set(SHUF_KEY, ytShuffle ? "1" : "0"); if (yt) yt.setShuffle(ytShuffle); ytShowShuffle(); };
+// Shuffle off puts the playlist back in its real order, staying on the current song. (A list handed over from another
+// window is already in shuffled order, so YouTube's own shuffle-off can't undo it: use the saved real order.)
+$("ytShuf").onclick = () => {
+  ytShuffle = !ytShuffle; store.set(SHUF_KEY, ytShuffle ? "1" : "0"); ytShowShuffle();
+  if (!yt || !yt.getPlaylist || !yt.getPlaylist()) return;
+  if (ytShuffle) { try { yt.setShuffle(true); } catch {} }
+  else {
+    let order = null; try { order = JSON.parse(store.get(ORDER_KEY) || "null"); } catch {}
+    let id = ""; try { id = yt.getVideoData().video_id; } catch {}
+    const i = order ? order.indexOf(id) : -1;
+    if (i < 0) { try { yt.setShuffle(false); } catch {} return; }
+    const t = yt.getCurrentTime(), playing = yt.getPlayerState() === 1;
+    playing ? yt.loadPlaylist(order, i, t) : yt.cuePlaylist(order, i, t);
+    log("Shuffle off: back to the playlist's real order");
+  }
+  setTimeout(() => { const pl = yt.getPlaylist(); if (pl) $("ytPos").textContent = `${yt.getPlaylistIndex() + 1} of ${pl.length}${ytShuffle ? " in shuffle" : ""}`; }, 800);
+};
 
 // Handover: a reopened window picks up the YouTube song the old (hidden) copy is playing, at the same second,
 // in the same (shuffled) order; once this copy plays, claim() stops the old one. If autoplay is blocked, ⏯ finishes it.
@@ -223,6 +242,7 @@ function takeOver(st) {
   if (tookOver) return;
   if (!yt || !yt.loadPlaylist) { pendingTake = st; return; }
   tookOver = true; pendingTake = null; handover = st;
+  shuffleNextCue = false;   // a handed-over list is already in shuffled order: don't save it as the real order
   const t = ytTimeOf(st);
   active = "yt";
   if (st.ids) st.playing ? yt.loadPlaylist(st.ids, st.index, t) : yt.cuePlaylist(st.ids, st.index, t);

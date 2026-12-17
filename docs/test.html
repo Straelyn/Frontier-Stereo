@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Frontier Stereo · in-game test</title>
+<style>
+  :root { --bg:#111; --panel:#1b1b1b; --line:#333; --text:#e8e4dc; --dim:#8a857c; --hot:#ff5a1f; --ok:#5fd38a; --bad:#ff6b6b; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.45 "Segoe UI", system-ui, sans-serif; }
+  main { max-width:820px; margin:0 auto; padding:20px; }
+  h1 { font-size:20px; letter-spacing:.08em; text-transform:uppercase; margin:0 0 4px; }
+  .sub { color:var(--dim); margin:0 0 18px; }
+  section { background:var(--panel); border:1px solid var(--line); padding:14px 16px; margin:0 0 12px; }
+  h2 { font-size:13px; letter-spacing:.1em; text-transform:uppercase; margin:0 0 8px; color:var(--hot); }
+  p { margin:4px 0 10px; color:var(--dim); }
+  button, label.btn { background:#262626; color:var(--text); border:1px solid #444; padding:8px 14px; font:inherit; cursor:pointer; margin:0 6px 6px 0; display:inline-block; }
+  button:hover, label.btn:hover { border-color:var(--hot); }
+  button.primary { background:var(--hot); border-color:var(--hot); color:#111; font-weight:600; }
+  input[type=file] { display:none; }
+  .res { font-family:Consolas, monospace; font-size:13px; }
+  .ok { color:var(--ok); } .bad { color:var(--bad); } .dim { color:var(--dim); }
+  #log { font-family:Consolas, monospace; font-size:12px; max-height:220px; overflow:auto; white-space:pre-wrap; color:var(--dim); margin:0; }
+  #now { font-weight:600; }
+  input[type=range] { width:180px; vertical-align:middle; }
+  iframe { border:0; width:100%; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Frontier Stereo · test</h1>
+  <p class="sub">Run each test, then tell Straelyn which lines say <span class="ok">yes</span>. Last test: close this page and listen.</p>
+
+  <section>
+    <h2>1 · Can this browser make sound?</h2>
+    <p>Plays a short three-note chime made by the page itself (no files, no internet).</p>
+    <button class="primary" id="beep">Play chime</button>
+    <span class="res" id="beepRes"></span>
+  </section>
+
+  <section>
+    <h2>2 · Your own music (folder picker)</h2>
+    <p>Pick a folder of MP3s. The files play right here and are never uploaded anywhere.</p>
+    <label class="btn" for="dir">Pick folder</label>
+    <label class="btn" for="files">Pick files</label>
+    <input type="file" id="dir" webkitdirectory multiple>
+    <input type="file" id="files" accept="audio/*" multiple>
+    <span class="res" id="pickRes"></span>
+    <div style="margin-top:8px">
+      <button id="prev">⏮</button><button id="toggle">⏯ Play / Pause</button><button id="next">⏭ Next</button>
+      <span class="dim">Volume</span> <input type="range" id="vol" min="0" max="100" value="60">
+    </div>
+    <div class="res">Now: <span id="now">nothing</span> <span class="dim" id="clock"></span></div>
+  </section>
+
+  <section>
+    <h2>3 · Internet radio</h2>
+    <p>Space Station Soma (SomaFM, listener-supported ambient space music), streamed.</p>
+    <button id="radio">Play radio</button><button id="radioStop">Stop radio</button>
+    <span class="res" id="radioRes"></span>
+  </section>
+
+  <section>
+    <h2>4 · Spotify</h2>
+    <p>Full Spotify songs need DRM (Widevine) in this browser. Without it, only 30-second previews.</p>
+    <div class="res">Widevine (DRM): <span id="drm">checking…</span></div>
+    <p style="margin-top:10px">Press play in the player below. If you're logged in to Spotify in this browser and it plays a full song (past 0:30), Spotify works here.</p>
+    <iframe id="spot" height="152" allow="autoplay; clipboard-write; encrypted-media; fullscreen" loading="lazy"
+      src="https://open.spotify.com/embed/playlist/37i9dQZF1DX6VdMW310YC7?utm_source=generator&theme=0"></iframe>
+  </section>
+
+  <section>
+    <h2>5 · Does it keep playing?</h2>
+    <p>Start your music (test 2) or the radio (test 3), then <b>close this page</b> and keep flying. Does the music keep going? (This page can't see that, so just listen.)</p>
+    <div class="res">This page has been open <span id="up">0</span> s · hidden events: <span id="hid">0</span></div>
+  </section>
+
+  <section>
+    <h2>Browser info</h2>
+    <pre id="log"></pre>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const log = (m) => { $("log").textContent += new Date().toLocaleTimeString() + "  " + m + "\n"; };
+const mark = (el, good, text) => { el.className = "res " + (good ? "ok" : "bad"); el.textContent = text; };
+
+log("User agent: " + navigator.userAgent);
+log("AudioContext: " + (window.AudioContext || window.webkitAudioContext ? "available" : "MISSING"));
+log("Folder picker attribute: " + ("webkitdirectory" in document.createElement("input") ? "supported" : "not supported"));
+
+// 1. chime from Web Audio
+let ctx;
+$("beep").onclick = async () => {
+  try {
+    ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
+    await ctx.resume();
+    [523.25, 659.25, 783.99].forEach((f, i) => {
+      const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime + i * 0.22;
+      o.frequency.value = f; o.type = "triangle";
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.25, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+      o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + 0.55);
+    });
+    mark($("beepRes"), ctx.state === "running", ctx.state === "running" ? "yes: playing (did you hear it?)" : "no: audio state " + ctx.state);
+    log("Chime: AudioContext state " + ctx.state);
+  } catch (e) { mark($("beepRes"), false, "no: " + e.message); log("Chime error: " + e.message); }
+};
+
+// 2. local files
+const player = new Audio();
+let list = [], pos = 0;
+player.volume = 0.6;
+const show = () => { $("now").textContent = list.length ? list[pos].name.replace(/\.[^.]+$/, "") : "nothing"; };
+function load(files) {
+  list = [...files].filter((f) => /\.(mp3|m4a|aac|ogg|wav|flac|opus|webm)$/i.test(f.name)).sort((a, b) => a.name.localeCompare(b.name));
+  for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
+  pos = 0;
+  mark($("pickRes"), list.length > 0, list.length ? `yes: ${list.length} tracks found` : `no music files among ${files.length} picked`);
+  log(`Picker: ${files.length} files, ${list.length} music`);
+  if (list.length) play();
+}
+function play() {
+  if (player.src) URL.revokeObjectURL(player.src);
+  player.src = URL.createObjectURL(list[pos]);
+  player.play().then(() => log("Playing: " + list[pos].name)).catch((e) => { log("Play refused: " + e.message); mark($("pickRes"), false, "no: " + e.message); });
+  show();
+}
+$("dir").onchange = (e) => load(e.target.files);
+$("files").onchange = (e) => load(e.target.files);
+$("toggle").onclick = () => { if (!list.length) return; player.paused ? player.play() : player.pause(); };
+$("next").onclick = () => { if (list.length) { pos = (pos + 1) % list.length; play(); } };
+$("prev").onclick = () => { if (list.length) { pos = (pos - 1 + list.length) % list.length; play(); } };
+$("vol").oninput = (e) => { player.volume = radio.volume = e.target.value / 100; };
+player.onended = () => $("next").onclick();
+player.onerror = () => { log("Can't decode: " + (list[pos] && list[pos].name)); setTimeout(() => $("next").onclick(), 300); };
+setInterval(() => {
+  if (!player.src || isNaN(player.duration)) return;
+  const f = (s) => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+  $("clock").textContent = `${f(player.currentTime)} / ${f(player.duration)}${player.paused ? " · paused" : ""}`;
+}, 500);
+
+// 3. radio
+const radio = new Audio();
+radio.volume = 0.6;
+$("radio").onclick = () => {
+  radio.src = "https://ice1.somafm.com/spacestation-128-mp3";
+  $("radioRes").className = "res dim"; $("radioRes").textContent = "connecting…";
+  radio.play().then(() => { mark($("radioRes"), true, "yes: streaming"); log("Radio playing"); })
+    .catch((e) => { mark($("radioRes"), false, "no: " + e.message); log("Radio error: " + e.message); });
+};
+radio.onerror = () => { mark($("radioRes"), false, "no: stream failed to load"); log("Radio stream error"); };
+$("radioStop").onclick = () => { radio.pause(); radio.removeAttribute("src"); radio.load(); $("radioRes").textContent = ""; };
+
+// 4. Widevine
+(async () => {
+  try {
+    if (!navigator.requestMediaKeySystemAccess) throw new Error("no EME API");
+    await navigator.requestMediaKeySystemAccess("com.widevine.alpha", [{
+      initDataTypes: ["cenc"], audioCapabilities: [{ contentType: 'audio/mp4; codecs="mp4a.40.2"' }] }]);
+    mark($("drm"), true, "yes: full Spotify songs may work");
+    log("Widevine: available");
+  } catch (e) { mark($("drm"), false, "no: Spotify will only play previews here (" + e.message + ")"); log("Widevine: " + e.message); }
+})();
+
+// 5. uptime / visibility
+const t0 = Date.now(); let hidden = 0;
+setInterval(() => { $("up").textContent = Math.round((Date.now() - t0) / 1000); }, 1000);
+document.addEventListener("visibilitychange", () => { if (document.hidden) $("hid").textContent = ++hidden; log("Visibility: " + document.visibilityState); });
+</script>
+</body>
+</html>

@@ -93,6 +93,7 @@
     <h2>3 · Internet radio</h2>
     <p>Space Station Soma (SomaFM, listener-supported ambient space music), streamed.</p>
     <button id="radio">Play radio</button><button id="radioStop">Stop radio</button>
+    <div class="res" style="margin-top:6px"><span class="label">Formats</span><span id="codecs">checking…</span></div>
     <span class="res" id="radioRes"></span>
   </section>
 
@@ -103,6 +104,15 @@
     <p style="margin-top:10px">Press play in the player below. If you're logged in to Spotify in this browser and it plays a full song (past 0:30), Spotify works here.</p>
     <iframe id="spot" height="152" allow="autoplay; clipboard-write; encrypted-media; fullscreen" loading="lazy"
       src="https://open.spotify.com/embed/playlist/37i9dQZF1DX6VdMW310YC7?utm_source=generator&theme=0"></iframe>
+  </section>
+
+  <section>
+    <h2>4b · YouTube</h2>
+    <p>A lo-fi livestream to start with. Or paste any YouTube link (a video or a playlist) and press Load. Some music videos block playing outside YouTube; those show an error in the player.</p>
+    <div style="margin-bottom:8px"><input id="yt" placeholder="https://www.youtube.com/watch?v=…" style="width:min(100%,420px);font:13px var(--data);color:var(--fg);background:#050809;border:1px solid #5f7c7955;padding:8px 10px"> <button id="ytLoad">Load</button></div>
+    <iframe id="ytFrame" height="240" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen
+      src="https://www.youtube-nocookie.com/embed/jfKfPfyJRdk"></iframe>
+    <p>Does it play? Then close this page: does YouTube keep playing too?</p>
   </section>
 
   <section>
@@ -173,7 +183,7 @@ function toggle() {
   if (active !== "radio" && !list.length) return;
   a.paused ? a.play() : a.pause();
 }
-function stopAll() { player.pause(); radio.pause(); }
+function stopAll() { player.pause(); radio.pause(); const f = $("ytFrame"); if (f && /autoplay=1/.test(f.src)) f.src = f.src.replace("autoplay=1", "autoplay=0"); }
 $("toggle").onclick = () => toggle();
 $("next").onclick = () => { if (active === "radio") return; if (list.length) { pos = (pos + 1) % list.length; play(); } };
 $("prev").onclick = () => { if (list.length) { pos = (pos - 1 + list.length) % list.length; play(); } };
@@ -189,14 +199,24 @@ setInterval(() => {
 // 3. radio
 const radio = new Audio();
 radio.volume = 0.6;
-$("radio").onclick = () => {
-  active = "radio"; player.pause(); claim();
-  radio.src = "https://ice1.somafm.com/spacestation-128-mp3";
-  $("radioRes").className = "res dim"; $("radioRes").textContent = "connecting…";
-  radio.play().then(() => { mark($("radioRes"), true, "yes: streaming"); log("Radio playing"); })
-    .catch((e) => { mark($("radioRes"), false, "no: " + e.message); log("Radio error: " + e.message); });
-};
-radio.onerror = () => { mark($("radioRes"), false, "no: stream failed to load"); log("Radio stream error"); };
+// The same station in several formats: the first one this browser plays wins.
+const STREAMS = [
+  ["MP3", "https://ice1.somafm.com/spacestation-128-mp3"],
+  ["AAC", "https://ice1.somafm.com/spacestation-128-aac"],
+  ["AAC+", "https://ice2.somafm.com/spacestation-64-aacp"],
+];
+const fmt = (t) => { const a = document.createElement("audio").canPlayType(t); return a ? a : "no"; };
+const C = { MP3: "audio/mpeg", AAC: 'audio/mp4; codecs="mp4a.40.2"', Ogg: 'audio/ogg; codecs="vorbis"', Opus: 'audio/ogg; codecs="opus"', WebM: 'audio/webm; codecs="opus"', WAV: "audio/wav", FLAC: "audio/flac" };
+$("codecs").innerHTML = Object.entries(C).map(([n, t]) => `<span class="${fmt(t) === "no" ? "bad" : "ok"}">${n}</span>`).join(" · ");
+log("Formats: " + Object.entries(C).map(([n, t]) => n + "=" + fmt(t)).join(", "));
+async function tryStream(i) {
+  if (i >= STREAMS.length) { mark($("radioRes"), false, "no: none of the stream formats play here"); return; }
+  const [name, url] = STREAMS[i];
+  radio.src = url; $("radioRes").className = "res dim"; $("radioRes").textContent = `connecting (${name})…`;
+  try { await radio.play(); mark($("radioRes"), true, `yes: streaming (${name})`); log("Radio playing " + name); }
+  catch (e) { log(`Radio ${name}: ${e.message}`); tryStream(i + 1); }
+}
+$("radio").onclick = () => { active = "radio"; player.pause(); claim(); tryStream(0); };
 $("radioStop").onclick = () => { radio.pause(); radio.removeAttribute("src"); radio.load(); $("radioRes").textContent = ""; };
 
 // 4. Widevine
@@ -209,6 +229,17 @@ $("radioStop").onclick = () => { radio.pause(); radio.removeAttribute("src"); ra
     log("Widevine: available");
   } catch (e) { mark($("drm"), false, "no: Spotify will only play previews here (" + e.message + ")"); log("Widevine: " + e.message); }
 })();
+
+// YouTube: a video id, a watch / youtu.be / shorts link, or a playlist link
+$("ytLoad").onclick = () => {
+  const v = $("yt").value.trim(); let u;
+  try { u = new URL(v.includes("://") ? v : "https://www.youtube.com/watch?v=" + v); } catch { return; }
+  const list = u.searchParams.get("list");
+  let id = u.searchParams.get("v") || (u.hostname.includes("youtu.be") ? u.pathname.slice(1) : (u.pathname.match(/\/(?:shorts|embed|live)\/([\w-]{6,})/) || [])[1]);
+  const src = id ? `https://www.youtube-nocookie.com/embed/${id}?autoplay=1${list ? "&list=" + list : ""}`
+    : list ? `https://www.youtube-nocookie.com/embed/videoseries?list=${list}&autoplay=1` : "";
+  if (src) { $("ytFrame").src = src; active = null; player.pause(); radio.pause(); claim(); log("YouTube: " + src); }
+};
 
 // Remote control between copies of this page (same browser): a reopened page controls the copy still playing.
 const me = Math.random().toString(36).slice(2);

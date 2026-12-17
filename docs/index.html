@@ -124,10 +124,10 @@ document.querySelectorAll("input.vol").forEach((el) => { el.oninput = (e) => set
 player.onended = () => $("next").onclick();
 player.onerror = () => { log("Can't decode: " + (list[pos] && list[pos].name)); setTimeout(() => $("next").onclick(), 300); };
 setInterval(() => {
-  if (!player.src || isNaN(player.duration)) return;
+  if (active !== "files" || !player.src || isNaN(player.duration) || document.hidden) return;
   const f = (s) => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
   $("clock").textContent = `${f(player.currentTime)} / ${f(player.duration)}${player.paused ? " · paused" : ""}`;
-}, 500);
+}, 1000);
 
 
 // YouTube through the IFrame Player API, so the stereo buttons can drive it (playlist, next, shuffle).
@@ -248,11 +248,11 @@ function claim() {
   store.set("stereo:owner", JSON.stringify({ id: me, ts: myPlayTs }));
   say({ t: "cmd", c: "stop" });
 }
-setInterval(() => {
+function ownerCheck() {
   if (!playingNow()) return;
   let o = null; try { o = JSON.parse(store.get("stereo:owner") || "null"); } catch {}
   if (o && o.id !== me && o.ts > myPlayTs) { log("Another window took over: pausing"); stopAll(); }
-}, 1000);
+}
 function doCmd(c) {
   if (c === "toggle") toggle();
   else if (c === "next") $("next").onclick();
@@ -278,10 +278,15 @@ say({ t: "hello" });
 setInterval(() => { if (playingNow()) say({ t: "state", playing: true, name: nowName(), has: true, yt: ytSnapshot(), ts: myPlayTs }); }, 2000);
 setTimeout(() => { if (!other) { $("remote").className = "dim"; $("remote").textContent = bc ? "none found" : "can't look (no BroadcastChannel)"; } }, 1200);
 // The top line names what is playing: this window or another one.
+let topText = "";
 setInterval(() => {
-  if (playingNow()) { $("remote").className = "ok"; $("remote").textContent = "this window · " + nowName(); }
-  else if (!otherPlaying() && other) { $("remote").className = "dim"; $("remote").textContent = active ? "paused · " + nowName() : "nothing playing"; }
-}, 1000);
+  ownerCheck();
+  if (document.hidden) return;
+  let cls = null, txt = null;
+  if (playingNow()) { cls = "ok"; txt = "this window · " + nowName(); }
+  else if (!otherPlaying() && other) { cls = "dim"; txt = active ? "paused · " + nowName() : "nothing playing"; }
+  if (txt !== null && txt !== topText) { topText = txt; $("remote").className = cls; $("remote").textContent = txt; }
+}, 2000);
 // Park this window's video at the other copy's spot without playing (works even when the game blocks autoplay),
 // so a click on the video itself starts from exactly there.
 let parkedAt = null;
@@ -329,7 +334,8 @@ if ("mediaSession" in navigator) {
   ms.setActionHandler("stop", () => stopAll());
   ms.setActionHandler("nexttrack", () => $("next").onclick());
   ms.setActionHandler("previoustrack", () => $("prev").onclick());
-  setInterval(() => { try { ms.metadata = new MediaMetadata({ title: nowName(), artist: "Frontier Stereo" }); } catch (e) {} }, 2000);
+  let msName = "";
+  setInterval(() => { const n = nowName(); if (n === msName) return; msName = n; try { ms.metadata = new MediaMetadata({ title: n, artist: "Frontier Stereo" }); } catch (e) {} }, 3000);
   log("Media keys: hooked up");
 } else log("Media keys: not supported");
 
@@ -350,12 +356,18 @@ mountNeonHeader(document.getElementById("head"), {
     () => `volume ${$("vol").value}%`,
   ],
 });
-startNexusFx({
+// Visuals run only while you're using this window: closed or unfocused (you're flying), they stop. Music is unaffected.
+let fx = null;
+const fxOn = () => document.visibilityState === "visible" && document.hasFocus();
+const fxSync = () => { window.__stereoIdle = !fxOn(); if (!window.__stereoIdle && !fx) fx = startNexusFx(fxOpts); else if (window.__stereoIdle && fx) { fx.stop(); fx = null; } };
+addEventListener("focus", fxSync); addEventListener("blur", fxSync); document.addEventListener("visibilitychange", fxSync);
+setTimeout(() => { if (document.visibilityState === "visible") { window.__stereoIdle = false; fx = startNexusFx(fxOpts); } }, 0);   // start on open even before the window gets focus
+const fxOpts = {
   palette: LOOK_PALETTE[LOOK],
   dots: LOOK === "drifter" ? [[255, 112, 36], [196, 38, 12], [255, 214, 150]] : undefined,
   rings: false, wordEvery: 2, runeAlpha: 1.5, embers: 44, sparks: 14, runes: 8, fps: 30,
   words: ["SIGNAL", "ECHO", "PULSE", "DRIFT", "VOID"],
-});
+};
 </script>
 </body>
 </html>

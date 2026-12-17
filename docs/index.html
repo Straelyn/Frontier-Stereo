@@ -165,8 +165,8 @@ window.onYouTubeIframeAPIReady = () => {
       onStateChange: (e) => {
         if (e.data === 1 && !playedHere && lastOtherYt && !lastOtherYt.playing) {
           const st = lastOtherYt, t = ytTimeOf(st); let id = ""; try { id = yt.getVideoData().video_id; } catch {}
-          if (id === st.id) { if (Math.abs(yt.getCurrentTime() - t) > 2) { yt.seekTo(t, true); log(`Jumped to ${Math.round(t)} s (where it was paused)`); } }
-          else if (st.ids) { yt.loadPlaylist(st.ids, st.index, t); log(`Jumped to the paused song at ${Math.round(t)} s`); }
+          // only ever a seek within the same song: never reload the playlist (that could drag it back to an old song)
+          if (id === st.id && Math.abs(yt.getCurrentTime() - t) > 2) { yt.seekTo(t, true); log(`Jumped to ${Math.round(t)} s (where it was paused)`); }
         }
         if (e.data === 1) { showHint(false); clearTimeout(hintTimer); ytErrors = 0; playedHere = true; active = "yt"; player.pause(); handover = null; claim(); }
         if (e.data === 5 && ytShuffle) { try { yt.setShuffle(true); } catch {} }
